@@ -1,0 +1,52 @@
+# ==============================================================================
+# STRICTLY EXCLUDE ALL PROPRIETARY ICOM FIRMWARE, BINARIES & PERSONAL BACKUPS
+# Zero bytes of stock ICOM firmware may ever be committed to this repository!
+# ==============================================================================
+
+# Official & compiled firmware images / archives
+*.dat
+*.zip
+*.7z
+*.rar
+*.bin
+*.elf
+*.o
+*.a
+*.map
+*.icf
+52E127*
+
+# Extracted stock firmware & build artifacts
+extracted/
+build/
+
+# Copyrighted manuals, PDFs, local research, teardown notes & disassembly dumps
+*.pdf
+analysis/
+固件救砖研究/
+ID52固件拆解报告.md
+
+# Local CPS programming tool & codec export helper (not part of firmware build)
+cs52_cn/
+ID52_中文写频.bat
+tools/export_web_codec.py
+
+# Prebuilt cross-compiler toolchain & third-party font files
+tools/rx-elf-gcc/
+*.ttf
+*.otf
+*.ttc
+
+# Personal radio EEPROM backups from cs52_cn
+cs52_cn/backups/
+
+# Python / OS / IDE artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

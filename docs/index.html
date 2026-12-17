@@ -1,0 +1,1040 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ICOM ID-52 Custom Firmware Web Patcher</title>
+  <style>
+    :root {
+      --bg: #0b111b;
+      --bg-card: #121b2b;
+      --bg-card-hover: #172338;
+      --bg-input: #0e1624;
+      --border: #24334d;
+      --border-active: #38bdf8;
+      --text: #e6edf7;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-dark: #0284c7;
+      --green: #22c55e;
+      --green-bg: rgba(34, 197, 94, 0.12);
+      --amber: #f59e0b;
+      --amber-bg: rgba(245, 158, 11, 0.12);
+      --red: #ef4444;
+      --red-bg: rgba(239, 68, 68, 0.12);
+      --radius: 14px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+        "Microsoft YaHei", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: radial-gradient(circle at top center, #14223a 0%, var(--bg) 52%);
+      color: var(--text);
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .container {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 28px 18px 64px;
+    }
+
+    /* Top bar */
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #0ea5e9, #2563eb);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 16px;
+      color: #fff;
+      letter-spacing: -0.5px;
+      box-shadow: 0 8px 20px rgba(14, 165, 233, 0.25);
+    }
+
+    .brand h1 {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+    }
+
+    .brand p {
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .lang-switch {
+      display: inline-flex;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 3px;
+    }
+
+    .lang-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .lang-btn.active {
+      background: var(--accent);
+      color: #061220;
+    }
+
+    /* Badges */
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 22px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.1);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      color: #bae6fd;
+    }
+
+    .badge.green {
+      background: var(--green-bg);
+      border-color: rgba(34, 197, 94, 0.35);
+      color: #86efac;
+    }
+
+    .badge.amber {
+      background: var(--amber-bg);
+      border-color: rgba(245, 158, 11, 0.35);
+      color: #fcd34d;
+    }
+
+    /* Cards */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+      margin-bottom: 18px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+    }
+
+    .step-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .step-num {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: rgba(56, 189, 248, 0.16);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .step-title {
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    /* Alert banner */
+    .banner {
+      border-radius: 10px;
+      padding: 12px 15px;
+      font-size: 13px;
+      margin-bottom: 16px;
+      display: none;
+    }
+    .banner.show { display: block; }
+    .banner.warn { background: var(--amber-bg); border: 1px solid rgba(245, 158, 11, 0.4); color: #fde68a; }
+    .banner.err  { background: var(--red-bg); border: 1px solid rgba(239, 68, 68, 0.45); color: #fecaca; white-space: pre-wrap; }
+    .banner.ok   { background: var(--green-bg); border: 1px solid rgba(34, 197, 94, 0.4); color: #bbf7d0; }
+
+    /* Dropzone */
+    .dropzone {
+      border: 2px dashed var(--border);
+      border-radius: 12px;
+      background: var(--bg-input);
+      padding: 28px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.06);
+    }
+
+    .dropzone.loaded {
+      border-style: solid;
+      border-color: var(--green);
+      background: rgba(34, 197, 94, 0.06);
+    }
+
+    .dropzone-icon {
+      font-size: 32px;
+      margin-bottom: 8px;
+      display: block;
+    }
+
+    .dropzone-title {
+      font-size: 15px;
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .dropzone-sub {
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .file-meta {
+      margin-top: 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text-muted);
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 12px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .stock-help {
+      margin-top: 12px;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    /* Variant cards */
+    .variant-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 14px;
+    }
+
+    .variant-card {
+      position: relative;
+      border: 2px solid var(--border);
+      border-radius: 12px;
+      background: var(--bg-input);
+      padding: 16px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .variant-card:hover {
+      border-color: #3b5580;
+      background: var(--bg-card-hover);
+    }
+
+    .variant-card.selected {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.08);
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.25);
+    }
+
+    .variant-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .variant-name {
+      font-size: 15px;
+      font-weight: 700;
+      color: #f8fafc;
+    }
+
+    .variant-tag {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.16);
+      color: #7dd3fc;
+      white-space: nowrap;
+    }
+
+    .variant-card.recommended .variant-tag {
+      background: var(--green-bg);
+      color: #86efac;
+    }
+
+    .variant-desc {
+      font-size: 13px;
+      color: var(--text-muted);
+      flex: 1;
+    }
+
+    .variant-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(148, 163, 184, 0.14);
+      font-family: var(--mono);
+      font-size: 12px;
+      color: #cbd5e1;
+    }
+
+    /* Action & Progress */
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .btn {
+      border: none;
+      border-radius: 10px;
+      padding: 12px 22px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #0ea5e9, #2563eb);
+      color: #fff;
+      box-shadow: 0 6px 18px rgba(14, 165, 233, 0.25);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      filter: brightness(1.08);
+      transform: translateY(-1px);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+
+    .btn-download {
+      background: linear-gradient(135deg, #16a34a, #059669);
+      color: #fff;
+      box-shadow: 0 6px 18px rgba(22, 163, 74, 0.25);
+      display: none;
+    }
+
+    .btn-download.show {
+      display: inline-flex;
+    }
+
+    .btn-download:hover {
+      filter: brightness(1.08);
+      transform: translateY(-1px);
+    }
+
+    .progress-wrap {
+      margin-top: 16px;
+      display: none;
+    }
+    .progress-wrap.show { display: block; }
+
+    .progress-top {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      margin-bottom: 6px;
+      color: #cbd5e1;
+    }
+
+    .progress-bar {
+      width: 100%;
+      height: 10px;
+      border-radius: 999px;
+      background: #1e293b;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #0ea5e9, #22c55e);
+      transition: width 0.18s ease;
+    }
+
+    .log-box {
+      margin-top: 14px;
+      background: #080d16;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: #93c5fd;
+      max-height: 220px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      line-height: 1.55;
+      display: none;
+    }
+    .log-box.show { display: block; }
+
+    /* Info grids */
+    .feat-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 12px;
+    }
+
+    .feat-item {
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+
+    .feat-item h3 {
+      font-size: 14px;
+      font-weight: 700;
+      margin-bottom: 5px;
+      color: #e2e8f0;
+    }
+
+    .feat-item p {
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    .guide-list {
+      padding-left: 20px;
+      font-size: 13.5px;
+      color: #cbd5e1;
+    }
+
+    .guide-list li {
+      margin-bottom: 7px;
+    }
+
+    code {
+      font-family: var(--mono);
+      font-size: 0.9em;
+      background: rgba(148, 163, 184, 0.14);
+      padding: 1px 6px;
+      border-radius: 5px;
+      color: #e2e8f0;
+    }
+
+    .legal {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      border-top: 1px solid var(--border);
+      margin-top: 26px;
+      padding-top: 18px;
+    }
+
+    .legal p + p {
+      margin-top: 8px;
+    }
+
+    @media (max-width: 600px) {
+      .brand h1 { font-size: 18px; }
+      .card { padding: 16px; }
+      .btn { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">ID-52</div>
+        <div>
+          <h1 data-i18n="title">ICOM ID-52 自定义固件在线修补工具</h1>
+          <p data-i18n="subtitle">纯浏览器本地差异修补 · APRS 收发 / 离线地图 / 简体中文</p>
+        </div>
+      </div>
+      <div class="lang-switch" role="group" aria-label="Language">
+        <button class="lang-btn active" data-lang="zh">简体中文</button>
+        <button class="lang-btn" data-lang="en">English</button>
+      </div>
+    </header>
+
+    <div class="badges">
+      <span class="badge" data-i18n="badgeBase">基准版本：ICOM ID-52 / ID-52E v1.27 (52E127.dat)</span>
+      <span class="badge green" data-i18n="badgeLocal">100% 浏览器本地运行 · 文件永不上传</span>
+      <span class="badge amber" data-i18n="badgeLegal">开源仓库零原厂固件字节 · Bootloader 严格只读</span>
+    </div>
+
+    <div id="envBanner" class="banner warn"></div>
+    <div id="errBanner" class="banner err"></div>
+    <div id="okBanner" class="banner ok"></div>
+
+    <!-- Step 1: Select official stock firmware -->
+    <section class="card">
+      <div class="step-header">
+        <div class="step-num">1</div>
+        <div class="step-title" data-i18n="step1Title">导入官方原厂 v1.27 固件（52E127.dat 或 52E127.zip）</div>
+      </div>
+
+      <input id="fileInput" type="file" accept=".dat,.zip" hidden />
+      <div id="dropzone" class="dropzone" tabindex="0" role="button">
+        <span class="dropzone-icon">📂</span>
+        <div id="dropTitle" class="dropzone-title" data-i18n="dropTitle">点击选择或拖拽官方 52E127.dat / 52E127.zip 到此处</div>
+        <div id="dropSub" class="dropzone-sub" data-i18n="dropSub">所有校验与修补均在您的浏览器本地完成，不会向任何服务器发送文件</div>
+      </div>
+
+      <div id="fileMeta" class="file-meta" style="display:none;"></div>
+
+      <p class="stock-help" data-i18n="stockHelp">
+        请从 ICOM 官方网站免费下载原厂 ID-52 v1.27 固件：
+        <a href="https://www.icomjapan.com/support/firmware_driver/" target="_blank" rel="noopener noreferrer">ICOM Firmware / Driver Support</a>
+        （搜索 <code>ID-52</code> 下载 <code>52E127.zip</code>，直接拖入 ZIP 或解压后的 <code>52E127.dat</code> 均可）。
+      </p>
+    </section>
+
+    <!-- Step 2: Choose patch variant -->
+    <section class="card">
+      <div class="step-header">
+        <div class="step-num">2</div>
+        <div class="step-title" data-i18n="step2Title">选择要生成的固件版本</div>
+      </div>
+      <div id="variantGrid" class="variant-grid"></div>
+    </section>
+
+    <!-- Step 3: Patch & Download -->
+    <section class="card">
+      <div class="step-header">
+        <div class="step-num">3</div>
+        <div class="step-title" data-i18n="step3Title">本地修补、校验并下载固件</div>
+      </div>
+      <div class="actions">
+        <button id="patchBtn" class="btn btn-primary" disabled data-i18n="patchBtn">开始本地修补并生成固件</button>
+        <button id="downloadBtn" class="btn btn-download" data-i18n="downloadBtn">下载已生成固件</button>
+      </div>
+
+      <div id="progressWrap" class="progress-wrap">
+        <div class="progress-top">
+          <span id="progressLabel">准备中...</span>
+          <span id="progressPct">0%</span>
+        </div>
+        <div class="progress-bar">
+          <div id="progressFill" class="progress-fill"></div>
+        </div>
+      </div>
+
+      <pre id="logBox" class="log-box"></pre>
+    </section>
+
+    <!-- Feature highlights -->
+    <section class="card">
+      <div class="step-header">
+        <div class="step-num">★</div>
+        <div class="step-title" data-i18n="featTitle">固件主要功能特性</div>
+      </div>
+      <div class="feat-grid">
+        <div class="feat-item">
+          <h3 data-i18n="f1Title">📡 Bell 202 1200bps APRS 收发</h3>
+          <p data-i18n="f1Desc">支持 Band A / B / A+B 双段静默解码，副频空闲借频自动发射；支持 SmartBeaconing 智能信标、电源键快捷发射、自定义消息编辑与呼号/距离过滤。</p>
+        </div>
+        <div class="feat-item">
+          <h3 data-i18n="f2Title">🔁 QSY 频率联动（APRS FreqSpec）</h3>
+          <p data-i18n="f2Desc">发射信标可自动附带另一频段的频率、亚音及频差（兼容 Yaesu / Kenwood / D-STAR），接收后可在历史列表一键 QSY 切换另一频段至目标频点。</p>
+        </div>
+        <div class="feat-item">
+          <h3 data-i18n="f3Title">🗺️ 离线 APRS 矢量地图</h3>
+          <p data-i18n="f3Desc">主界面 QUICK 与历史记录页支持打开离线地图（将矢量地图放入 SD 卡 <code>ID-52/MAPS/</code>，兼容 IC-705 地图源），方向键平移、旋钮缩放、一键台站定位。</p>
+        </div>
+        <div class="feat-item">
+          <h3 data-i18n="f4Title">💾 原厂风格 UI 与 SD 卡持久化</h3>
+          <p data-i18n="f4Desc">复用原机 D-PRS 弹窗、图标与罗盘，支持黑白双主题与原厂旋钮手感；设置与历史报文自动保存在 SD 卡 <code>ID-52/APRS/</code>，支持 QUICK 删除与去重。</p>
+        </div>
+        <div class="feat-item">
+          <h3 data-i18n="f5Title">🇨🇳 简体中文系统与拼音输入法</h3>
+          <p data-i18n="f5Desc">中文版包含 1,588 条菜单全汉化、5 套抗锯齿 GB2312 中文字库与机内拼音输入法，可在系统设置中随时切回英文，保留原厂语音与 D-STAR 全部功能。</p>
+        </div>
+        <div class="feat-item">
+          <h3 data-i18n="f6Title">🔒 Bootloader 安全保护与无损恢复</h3>
+          <p data-i18n="f6Desc">修补过程严格锁定 Bootloader（0x1FE000..0x1FFFFF）零修改并执行 LZSS 解压回环与 MD5 复核，随时可刷回官方原厂固件。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Flashing Guide -->
+    <section class="card">
+      <div class="step-header">
+        <div class="step-num">!</div>
+        <div class="step-title" data-i18n="guideTitle">SD 卡刷机步骤与注意事项</div>
+      </div>
+      <ol class="guide-list" id="guideList"></ol>
+    </section>
+
+    <!-- Legal notice -->
+    <footer class="legal" id="legalBlock"></footer>
+  </div>
+
+  <script>
+    'use strict';
+
+    const I18N = {
+      zh: {
+        title: 'ICOM ID-52 自定义固件在线修补工具',
+        subtitle: '纯浏览器本地差异修补 · APRS 收发 / 离线地图 / 简体中文',
+        badgeBase: '基准版本：ICOM ID-52 / ID-52E v1.27 (52E127.dat)',
+        badgeLocal: '100% 浏览器本地运行 · 文件永不上传',
+        badgeLegal: '开源仓库零原厂固件字节 · Bootloader 严格只读',
+        step1Title: '导入官方原厂 v1.27 固件（52E127.dat 或 52E127.zip）',
+        dropTitle: '点击选择或拖拽官方 52E127.dat / 52E127.zip 到此处',
+        dropSub: '所有校验与修补均在您的浏览器本地完成，不会向任何服务器发送文件',
+        dropLoaded: '已载入原厂固件文件（点击可重新选择）',
+        stockHelp: '请从 ICOM 官方网站免费下载原厂 ID-52 v1.27 固件：<a href="https://www.icomjapan.com/support/firmware_driver/" target="_blank" rel="noopener noreferrer">ICOM Firmware / Driver Support</a>（搜索 <code>ID-52</code> 下载 <code>52E127.zip</code>，直接拖入 ZIP 或解压后的 <code>52E127.dat</code> 均可）。',
+        step2Title: '选择要生成的固件版本',
+        step3Title: '本地修补、校验并下载固件',
+        patchBtn: '开始本地修补并生成固件',
+        patchingBtn: '正在本地修补与校验，请稍候...',
+        downloadBtn: '重新下载固件',
+        featTitle: '固件主要功能特性',
+        f1Title: '📡 Bell 202 1200bps APRS 收发',
+        f1Desc: '支持 Band A / B / A+B 双段静默解码，副频空闲借频自动发射；支持 SmartBeaconing 智能信标、电源键快捷发射、自定义消息编辑与呼号/距离过滤。',
+        f2Title: '🔁 QSY 频率联动（APRS FreqSpec）',
+        f2Desc: '发射信标可自动附带另一频段的频率、亚音及频差（兼容 Yaesu / Kenwood / D-STAR），接收后可在历史列表一键 QSY 切换另一频段至目标频点。',
+        f3Title: '🗺️ 离线 APRS 矢量地图',
+        f3Desc: '主界面 QUICK 与历史记录页支持打开离线地图（将矢量地图放入 SD 卡 <code>ID-52/MAPS/</code>，兼容 IC-705 地图源），方向键平移、旋钮缩放、一键台站定位。',
+        f4Title: '💾 原厂风格 UI 与 SD 卡持久化',
+        f4Desc: '复用原机 D-PRS 弹窗、图标与罗盘，支持黑白双主题与原厂旋钮手感；设置与历史报文自动保存在 SD 卡 <code>ID-52/APRS/</code>，支持 QUICK 删除与去重。',
+        f5Title: '🇨🇳 简体中文系统与拼音输入法',
+        f5Desc: '中文版包含 1,588 条菜单全汉化、5 套抗锯齿 GB2312 中文字库与机内拼音输入法，可在系统设置中随时切回英文，保留原厂语音与 D-STAR 全部功能。',
+        f6Title: '🔒 Bootloader 安全保护与无损恢复',
+        f6Desc: '修补过程严格锁定 Bootloader（0x1FE000..0x1FFFFF）零修改并执行 LZSS 解压回环与 MD5 复核，随时可刷回官方原厂固件。',
+        guideTitle: 'SD 卡刷机步骤与注意事项',
+        guideHtml: `
+          <li>确保 ID-52 电池电量充足（建议满电或接外接电源），并先在机内执行 <code>MENU → SET → SD Card → Save Setting</code> 备份当前配置。</li>
+          <li>将下载生成的 <code>.dat</code> 文件复制到 TF/microSD 卡根目录的 <code>ID-52</code> 文件夹内（与原厂刷机位置完全相同）。</li>
+          <li>将 SD 卡插回电台，进入 <code>MENU → SET → SD Card → Firmware Update</code>，选择刚放入的固件文件并按提示确认刷写。</li>
+          <li>刷写过程中请<strong>切勿断电、拔电池或取出 SD 卡</strong>；刷写中文版时因包含字库（EXTROM），耗时略长属正常现象，完成后电台会自动重启。</li>
+          <li>如需恢复原厂固件，随时将官方 <code>52E127.dat</code> 放入 <code>ID-52</code> 目录刷回即可（本补丁严格不修改 Bootloader <code>0x1FE000..0x1FFFFF</code>）。</li>
+        `,
+        legalHtml: `
+          <p><strong>版权与开源合规声明：</strong>本项目开源仓库及本网页<strong>不包含任何字节的 ICOM 原厂固件代码或版权数据</strong>。所有补丁文件均为纯 XOR 差异掩码（<code>orig ^ mod</code>），未修改字节全为 <code>0x00</code>，必须由用户自行提供从 ICOM 官网合法下载的原厂 <code>52E127.dat</code> 方可在浏览器本地合成固件。</p>
+          <p><strong>免责声明：</strong>本项目为业余无线电爱好者开源研究作品，与 ICOM Inc. 无任何官方关联。刷写第三方修改固件存在固有风险，请确认校验通过并保持充足电量，一切使用风险由使用者自行承担。</p>
+        `,
+        fileProtocolWarn: '⚠️ 检测到当前通过本地 <code>file://</code> 协议打开网页，浏览器安全策略会阻止加载 <code>patches/manifest.json</code> 与 Web Worker。请通过 GitHub Pages 访问，或在项目目录运行 <code>python -m http.server 8000 -d docs</code> 后访问 <code>http://localhost:8000</code>。',
+        patchSizeLabel: '补丁体积',
+        outputLabel: '输出文件',
+        extromLabel: '字库版本',
+        steps: {
+          unzip: '正在从 ZIP 解压官方 52E127.dat',
+          verify_stock: '正在校验原厂固件 SHA-256 与 4 段 MD5',
+          fetch_patch: '正在下载纯 XOR 差异补丁',
+          unpack_image: '正在解密并解压原厂分区',
+          apply_patch: '正在应用 XOR 补丁并校验 Bootloader 安全锁',
+          repack_lzss: '正在使用 Okumura LZSS 重新压缩分区',
+          verify_roundtrip: '正在执行解压回环与 SHA-256 逐字节复核',
+          assemble: '正在封装最终 .dat 容器并计算 MD5',
+          done: '修补与全部安全校验通过！',
+        },
+        okDone: (name, sec, sha) => `✅ 固件 <strong>${name}</strong> 已在浏览器本地生成并通过全部安全校验（耗时 ${sec}s，Bootloader 100% 未修改）。SHA-256: <code>${sha.slice(0, 24)}...</code>`,
+      },
+      en: {
+        title: 'ICOM ID-52 Custom Firmware Web Patcher',
+        subtitle: '100% Client-Side Differential Patcher · APRS RX/TX · Offline Map · CN UI',
+        badgeBase: 'Base Firmware: ICOM ID-52 / ID-52E v1.27 (52E127.dat)',
+        badgeLocal: '100% Browser-Local · Files Never Leave Your Device',
+        badgeLegal: 'Zero Stock Firmware Hosted · Bootloader Strictly Untouched',
+        step1Title: 'Load Official Stock v1.27 Firmware (52E127.dat or 52E127.zip)',
+        dropTitle: 'Click or Drag & Drop official 52E127.dat / 52E127.zip here',
+        dropSub: 'Verification, patching, and repacking happen 100% locally in your browser',
+        dropLoaded: 'Stock firmware loaded (click to choose another file)',
+        stockHelp: 'Download the official ICOM ID-52 v1.27 firmware free from <a href="https://www.icomjapan.com/support/firmware_driver/" target="_blank" rel="noopener noreferrer">ICOM Firmware / Driver Support</a> (search <code>ID-52</code>, download <code>52E127.zip</code> — drop either the ZIP or extracted <code>52E127.dat</code>).',
+        step2Title: 'Select Firmware Variant',
+        step3Title: 'Patch, Verify & Download Locally',
+        patchBtn: 'Patch & Build Firmware Locally',
+        patchingBtn: 'Patching & Verifying Locally...',
+        downloadBtn: 'Download Patched Firmware Again',
+        featTitle: 'Key Firmware Features',
+        f1Title: '📡 Bell 202 1200bps APRS RX/TX',
+        f1Desc: 'Dual-watch Band A/B/A+B decoding, sub-band auto-borrow TX, SmartBeaconing, Power-key quick beacon, custom message editor, and callsign/distance filters.',
+        f2Title: '🔁 QSY Frequency Sync (APRS FreqSpec)',
+        f2Desc: 'Automatically embeds the opposite band frequency/tone/offset on TX (Yaesu / Kenwood / D-STAR compatible) and supports one-click QSY tuning on RX.',
+        f3Title: '🗺️ Offline APRS Vector Map',
+        f3Desc: 'Accessible from VFO/MR QUICK menu and APRS RX history (place vector maps in <code>ID-52/MAPS/</code>, compatible with IC-705 map sources). Pan with D-pad, zoom with Dial.',
+        f4Title: '💾 Stock-Style UI & SD Persistence',
+        f4Desc: 'Reuses native D-PRS popups, icons, compass, and light/dark themes. Settings and packet history persist in <code>ID-52/APRS/</code> on SD card with QUICK delete & deduplication.',
+        f5Title: '🇨🇳 Simplified Chinese UI & Pinyin IME',
+        f5Desc: 'CN build translates 1,588 menu strings, adds 5 anti-aliased GB2312 fonts & on-device Pinyin IME, while keeping instant English switching and all stock D-STAR/speech features.',
+        f6Title: '🔒 Untouched Bootloader & Safe Revert',
+        f6Desc: 'Strictly enforces zero changes to Bootloader (0x1FE000..0x1FFFFF) with full LZSS round-trip & MD5 verification; revert to stock anytime.',
+        guideTitle: 'SD Card Flashing Guide & Safety Notes',
+        guideHtml: `
+          <li>Ensure the ID-52 battery is fully charged (or use external DC power) and back up your radio via <code>MENU → SET → SD Card → Save Setting</code>.</li>
+          <li>Copy the generated <code>.dat</code> file into the <code>ID-52</code> folder on your microSD card (same folder used for official ICOM updates).</li>
+          <li>Insert the SD card into your radio and run <code>MENU → SET → SD Card → Firmware Update</code>, then select the patched file.</li>
+          <li><strong>Do not power off or remove the battery/SD card</strong> during flashing. The CN edition updates ExtROM fonts so flashing takes a bit longer; the radio will reboot automatically.</li>
+          <li>You can revert to stock anytime by flashing official <code>52E127.dat</code>. The Bootloader (<code>0x1FE000..0x1FFFFF</code>) is verified 100% untouched.</li>
+        `,
+        legalHtml: `
+          <p><strong>Copyright & Open-Source Compliance:</strong> This repository and web page contain <strong>zero bytes of proprietary ICOM firmware</strong>. All patch files are pure XOR differentials (<code>orig ^ mod</code>) where every unmodified byte is <code>0x00</code>, requiring your own legally downloaded official <code>52E127.dat</code> to reconstruct the modified firmware locally.</p>
+          <p><strong>Disclaimer:</strong> This is an independent amateur radio open-source project not affiliated with ICOM Inc. Flashing modified firmware is entirely at your own risk.</p>
+        `,
+        fileProtocolWarn: '⚠️ You opened this page via <code>file://</code>. Browser security blocks fetching <code>patches/manifest.json</code> and spawning Web Workers. Open via GitHub Pages or run <code>python -m http.server 8000 -d docs</code> and visit <code>http://localhost:8000</code>.',
+        patchSizeLabel: 'Patch Size',
+        outputLabel: 'Output',
+        extromLabel: 'ExtROM',
+        steps: {
+          unzip: 'Extracting 52E127.dat from ZIP archive',
+          verify_stock: 'Verifying stock SHA-256 & 4 block MD5 checksums',
+          fetch_patch: 'Downloading pure XOR delta patch',
+          unpack_image: 'Decrypting & decompressing stock image',
+          apply_patch: 'Applying XOR delta & verifying Bootloader guard',
+          repack_lzss: 'Re-compressing image with Okumura LZSS',
+          verify_roundtrip: 'Running round-trip decompression & SHA-256 audit',
+          assemble: 'Assembling final .dat container & MD5s',
+          done: 'All patches & safety checks passed!',
+        },
+        okDone: (name, sec, sha) => `✅ Built <strong>${name}</strong> locally with all safety checks passed (${sec}s, Bootloader 100% untouched). SHA-256: <code>${sha.slice(0, 24)}...</code>`,
+      },
+    };
+
+    let lang = 'zh';
+    let manifest = null;
+    let selectedVariantId = null;
+    let selectedFile = null;
+    let lastBlobUrl = null;
+    let lastFilename = null;
+    let isPatching = false;
+
+    const $ = (id) => document.getElementById(id);
+
+    function formatBytes(n) {
+      if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(2) + ' MB';
+      if (n >= 1024) return (n / 1024).toFixed(1) + ' KB';
+      return n + ' B';
+    }
+
+    function applyLang() {
+      const t = I18N[lang];
+      document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+      document.querySelectorAll('[data-i18n]').forEach((el) => {
+        const key = el.getAttribute('data-i18n');
+        if (t[key] !== undefined) {
+          if (key === 'stockHelp' || key === 'f3Desc' || key === 'f4Desc') {
+            el.innerHTML = t[key];
+          } else {
+            el.textContent = t[key];
+          }
+        }
+      });
+      $('guideList').innerHTML = t.guideHtml;
+      $('legalBlock').innerHTML = t.legalHtml;
+
+      if (selectedFile) {
+        $('dropTitle').textContent = t.dropLoaded;
+      }
+      if (isPatching) {
+        $('patchBtn').textContent = t.patchingBtn;
+      }
+      if (location.protocol === 'file:') {
+        $('envBanner').innerHTML = t.fileProtocolWarn;
+        $('envBanner').classList.add('show');
+      }
+
+      document.querySelectorAll('.lang-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.lang === lang);
+      });
+      renderVariants();
+    }
+
+    function renderVariants() {
+      const grid = $('variantGrid');
+      if (!manifest) {
+        grid.innerHTML = '';
+        return;
+      }
+      const t = I18N[lang];
+      grid.innerHTML = '';
+      for (const v of manifest.variants) {
+        const card = document.createElement('div');
+        card.className = 'variant-card' +
+          (v.recommended ? ' recommended' : '') +
+          (v.id === selectedVariantId ? ' selected' : '');
+        const name = lang === 'zh' ? v.nameZh : v.nameEn;
+        const badge = lang === 'zh' ? v.badgeZh : v.badgeEn;
+        const desc = lang === 'zh' ? v.descZh : v.descEn;
+        card.innerHTML = `
+          <div class="variant-head">
+            <div class="variant-name">${name}</div>
+            <span class="variant-tag">${badge}</span>
+          </div>
+          <div class="variant-desc">${desc}</div>
+          <div class="variant-stats">
+            <span>${t.patchSizeLabel}: ${formatBytes(v.totalPatchBytes)}</span>
+            <span>${t.extromLabel}: ${v.extromTag}</span>
+            <span>${t.outputLabel}: ${v.outputFilename}</span>
+          </div>
+        `;
+        card.addEventListener('click', () => {
+          if (isPatching) return;
+          selectedVariantId = v.id;
+          renderVariants();
+          updateButtons();
+        });
+        grid.appendChild(card);
+      }
+    }
+
+    function updateButtons() {
+      $('patchBtn').disabled = isPatching || !manifest || !selectedFile || !selectedVariantId;
+    }
+
+    function setBanner(id, msg, html = false) {
+      const el = $(id);
+      if (!msg) {
+        el.classList.remove('show');
+        el.textContent = '';
+        return;
+      }
+      if (html) el.innerHTML = msg;
+      else el.textContent = msg;
+      el.classList.add('show');
+    }
+
+    function appendLog(line) {
+      const box = $('logBox');
+      box.classList.add('show');
+      const ts = new Date().toLocaleTimeString('en-GB', { hour12: false });
+      box.textContent += `[${ts}] ${line}\n`;
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function setFile(file) {
+      if (!file) return;
+      selectedFile = file;
+      const dz = $('dropzone');
+      dz.classList.add('loaded');
+      $('dropTitle').textContent = I18N[lang].dropLoaded;
+      $('dropSub').textContent = `${file.name} (${file.size.toLocaleString()} B)`;
+      const meta = $('fileMeta');
+      meta.style.display = 'flex';
+      meta.innerHTML = `<span>FILE: ${file.name}</span><span>SIZE: ${formatBytes(file.size)} (${file.size.toLocaleString()} B)</span>`;
+      setBanner('errBanner', '');
+      setBanner('okBanner', '');
+      updateButtons();
+    }
+
+    function triggerDownload(url, filename) {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    }
+
+    async function startPatch() {
+      if (!manifest || !selectedFile || !selectedVariantId || isPatching) return;
+      const variant = manifest.variants.find((v) => v.id === selectedVariantId);
+      if (!variant) return;
+
+      isPatching = true;
+      updateButtons();
+      $('patchBtn').textContent = I18N[lang].patchingBtn;
+      $('downloadBtn').classList.remove('show');
+      setBanner('errBanner', '');
+      setBanner('okBanner', '');
+      $('logBox').textContent = '';
+      $('progressWrap').classList.add('show');
+      $('progressFill').style.width = '2%';
+      $('progressPct').textContent = '2%';
+      $('progressLabel').textContent = I18N[lang].steps.verify_stock;
+
+      if (lastBlobUrl) {
+        URL.revokeObjectURL(lastBlobUrl);
+        lastBlobUrl = null;
+      }
+
+      appendLog(`Target variant: ${variant.id} -> ${variant.outputFilename}`);
+      appendLog(`Reading local file: ${selectedFile.name} (${selectedFile.size.toLocaleString()} B)`);
+
+      let fileBuffer;
+      try {
+        fileBuffer = await selectedFile.arrayBuffer();
+      } catch (e) {
+        finishWithError('Failed to read selected file: ' + e.message);
+        return;
+      }
+
+      const worker = new Worker('patcher-worker.js');
+      let lastLoggedStep = '';
+
+      worker.onmessage = (ev) => {
+        const msg = ev.data;
+        if (msg.type === 'progress') {
+          const pct = Math.max(0, Math.min(100, Math.round(msg.pct || 0)));
+          $('progressFill').style.width = pct + '%';
+          $('progressPct').textContent = pct + '%';
+          const stepTitle = I18N[lang].steps[msg.stepKey] || msg.stepKey;
+          $('progressLabel').textContent = msg.detail ? `${stepTitle} · ${msg.detail}` : stepTitle;
+          const logKey = `${msg.stepKey}:${(msg.detail || '').replace(/\(\d+%\)/, '')}`;
+          if (logKey !== lastLoggedStep) {
+            lastLoggedStep = logKey;
+            appendLog(`${stepTitle}${msg.detail ? ' (' + msg.detail + ')' : ''}`);
+          }
+        } else if (msg.type === 'done') {
+          worker.terminate();
+          isPatching = false;
+          $('patchBtn').textContent = I18N[lang].patchBtn;
+          updateButtons();
+
+          const blob = new Blob([msg.outputBuffer], { type: 'application/octet-stream' });
+          lastBlobUrl = URL.createObjectURL(blob);
+          lastFilename = msg.outputFilename;
+
+          const sec = (msg.elapsedMs / 1000).toFixed(2);
+          appendLog(`Bootloader 0x1FE000..0x1FFFFF untouched: VERIFIED`);
+          for (const im of msg.imageSizes) {
+            appendLog(`  image${im.index}: stored=${im.stored.toLocaleString()} B, decoded=${im.decoded.toLocaleString()} B`);
+          }
+          appendLog(`Output: ${msg.outputFilename} (${msg.outputBuffer.byteLength.toLocaleString()} B)`);
+          appendLog(`SHA-256: ${msg.outputSha256}`);
+          appendLog(`Completed in ${sec}s!`);
+
+          setBanner('okBanner', I18N[lang].okDone(msg.outputFilename, sec, msg.outputSha256), true);
+          const dlBtn = $('downloadBtn');
+          dlBtn.textContent = `${I18N[lang].downloadBtn} (${msg.outputFilename})`;
+          dlBtn.classList.add('show');
+
+          triggerDownload(lastBlobUrl, lastFilename);
+        } else if (msg.type === 'error') {
+          worker.terminate();
+          finishWithError(msg.message);
+        }
+      };
+
+      worker.onerror = (err) => {
+        worker.terminate();
+        finishWithError(err.message || 'Web Worker execution error.');
+      };
+
+      worker.postMessage(
+        {
+          type: 'patch',
+          fileBuffer,
+          fileName: selectedFile.name,
+          variant,
+          manifest,
+          baseUrl: new URL('.', location.href).href,
+        },
+        [fileBuffer]
+      );
+    }
+
+    function finishWithError(message) {
+      isPatching = false;
+      $('patchBtn').textContent = I18N[lang].patchBtn;
+      updateButtons();
+      appendLog('ERROR: ' + message);
+      setBanner('errBanner', '❌ ' + message);
+    }
+
+    // Bind UI events
+    document.querySelectorAll('.lang-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        lang = btn.dataset.lang;
+        applyLang();
+      });
+    });
+
+    const dz = $('dropzone');
+    const fi = $('fileInput');
+    dz.addEventListener('click', () => fi.click());
+    dz.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fi.click(); }
+    });
+    fi.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) setFile(e.target.files[0]);
+    });
+    dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('dragover'); });
+    dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
+    dz.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dz.classList.remove('dragover');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]);
+    });
+
+    $('patchBtn').addEventListener('click', startPatch);
+    $('downloadBtn').addEventListener('click', () => {
+      if (lastBlobUrl && lastFilename) triggerDownload(lastBlobUrl, lastFilename);
+    });
+
+    // Initialize manifest
+    async function init() {
+      applyLang();
+      if (location.protocol === 'file:') return;
+      try {
+        const resp = await fetch('patches/manifest.json', { cache: 'no-cache' });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        manifest = await resp.json();
+        const def = manifest.variants.find((v) => v.recommended) || manifest.variants[0];
+        selectedVariantId = def ? def.id : null;
+        renderVariants();
+        updateButtons();
+      } catch (e) {
+        setBanner('errBanner', 'Failed to load patches/manifest.json: ' + e.message);
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>

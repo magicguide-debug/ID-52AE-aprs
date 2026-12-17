@@ -1,0 +1,109 @@
+{
+  "formatVersion": 1,
+  "generatedAt": "2026-12-17T04:10:26Z",
+  "device": {
+    "model": "ICOM ID-52 / ID-52E",
+    "modelTrailerHex": "3867",
+    "magicHex": "33886677"
+  },
+  "baseFirmware": {
+    "filename": "52E127.dat",
+    "zipFilename": "52E127.zip",
+    "version": "1.27",
+    "fileSize": 8875891,
+    "sha256": "e89a917dc934fcb975f1021babf449006901f464fd0816d8a2c564403b67c9ce",
+    "images": [
+      {
+        "index": 1,
+        "decodedSize": 2097152,
+        "sha256": "75bee0f8cd4ee512d83a22c27ad9d9881ac40e5c4abab40137bcb2902783a1ad"
+      },
+      {
+        "index": 2,
+        "decodedSize": 32768,
+        "sha256": "c405174d5613c04231fbbbd47494a2238d022fe4f3db4c09344223a830827e8f"
+      },
+      {
+        "index": 3,
+        "decodedSize": 262144,
+        "sha256": "f082883682bc881a413ec5d7d13fc703fdafd7f3dec9545e40769aa2c17957dc"
+      },
+      {
+        "index": 4,
+        "decodedSize": 16777216,
+        "sha256": "ab2e0c1535faffc23d36bc49a85c07a7a96ad037ead93fbffe2b9fb5f754ff94"
+      }
+    ]
+  },
+  "bootloaderGuard": {
+    "imageIndex": 1,
+    "offset": 2088960,
+    "length": 8192,
+    "sha256": "266e1e87c12f061b8d53e600c285a9e302677147ad9ce4baee7e8c0db303dac6"
+  },
+  "variants": [
+    {
+      "id": "aprs_cn",
+      "recommended": true,
+      "nameZh": "简体中文 + APRS 完整版",
+      "nameEn": "Simplified Chinese + APRS",
+      "badgeZh": "推荐 · 全功能",
+      "badgeEn": "Recommended",
+      "descZh": "完整简体中文系统界面与 5 套抗锯齿中文字库、拼音输入法、Bell 202 1200bps APRS 收发（含 SmartBeaconing、APRS 离线矢量地图、QSY 一键调频、SD 卡历史记录）。",
+      "descEn": "Full Simplified Chinese UI & 5 anti-aliased GB2312 bitmap fonts, Pinyin IME, and Bell 202 1200bps APRS RX/TX (SmartBeaconing, offline vector map, QSY auto-tune, SD logging).",
+      "outputFilename": "52E127_aprs_cn.dat",
+      "extromTag": "3.32CN",
+      "headerPatches": [
+        {
+          "offset": 36,
+          "length": 8,
+          "origAscii": "3.31    ",
+          "newAscii": "3.32CN  "
+        }
+      ],
+      "imagePatches": {
+        "1": {
+          "file": "patches/aprs_cn_img1.xor.gz",
+          "gzipSize": 94230,
+          "rawSize": 2097152,
+          "changedBytes": 104809,
+          "patchSha256": "92bc2113f592c90c0846085594a3c151f9294d1e4a7cb9813f42523eaf3f8c0a",
+          "targetSha256": "624008bbe74fcbbda093c343c1051b4848dd78ea606d8a7b2a8bd4e0311039d9"
+        },
+        "4": {
+          "file": "patches/aprs_cn_img4.xor.gz",
+          "gzipSize": 7209884,
+          "rawSize": 16777216,
+          "changedBytes": 8686831,
+          "patchSha256": "80d48d8221593c2259f38a550e2dfaab1ec753c519b1ded407b296de5edcbb76",
+          "targetSha256": "ce27dfcaaf948b2d96b5d87c6961322f34f9da31d106b45a3174df8eda1a66eb"
+        }
+      },
+      "totalPatchBytes": 7304114
+    },
+    {
+      "id": "aprs_en",
+      "recommended": false,
+      "nameZh": "原版英文 + APRS 轻量版",
+      "nameEn": "Stock English + APRS",
+      "badgeZh": "轻量 · 极速修补",
+      "badgeEn": "Lightweight · Fast",
+      "descZh": "保留原厂英文/日文字库与 EXTROM（零改动 image4，修补仅需 1 秒），完整包含 Bell 202 1200bps APRS 收发、SmartBeaconing、离线矢量地图与 QSY 调频。",
+      "descEn": "Keeps stock English/Japanese UI & untouched EXTROM (image4 unmodified, patches in ~1s). Includes full Bell 202 1200bps APRS RX/TX, SmartBeaconing, offline vector map & QSY tune.",
+      "outputFilename": "52E127_aprs_rx.dat",
+      "extromTag": "3.31 (Stock)",
+      "headerPatches": [],
+      "imagePatches": {
+        "1": {
+          "file": "patches/aprs_en_img1.xor.gz",
+          "gzipSize": 68361,
+          "rawSize": 2097152,
+          "changedBytes": 73754,
+          "patchSha256": "a40b9ac657704ec56308a93a4a629c3ac3158c2b5b730d285e30c0cd5c7e164d",
+          "targetSha256": "5a8b9819463e8f418e6b0381c46743a4c2e6724703f6aaa62b9d5dc15cd95fd0"
+        }
+      },
+      "totalPatchBytes": 68361
+    }
+  ]
+}
