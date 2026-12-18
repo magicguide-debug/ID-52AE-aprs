@@ -1,4 +1,4 @@
-# ICOM ID-52 / ID-52E Custom Firmware (APRS · Offline Map · Simplified Chinese)
+# ICOM ID-52 / ID-52E Custom Firmware (APRS · 离线地图 · 自带英文 / 可选简体中文)
 
 <div align="center">
 
@@ -6,7 +6,7 @@
 
 </div>
 
-基于官方 **ICOM ID-52 / ID-52E v1.27 (`52E127.dat`)** 固件的开源功能扩展与汉化项目。
+基于官方 **ICOM ID-52 / ID-52E v1.27 (`52E127.dat`)** 固件的开源功能扩展项目（自带原版英文界面，可选简体中文扩展）。
 
 > **开源合规说明**：本仓库**不包含任何字节的 ICOM 原厂固件代码或完成版 `.dat` 文件**。  
 > 所有在线修补包均为**纯 XOR 差异掩码**（`orig ^ mod`，未修改字节全为 `0x00`），用户需自行从 ICOM 官网下载原厂 `52E127.dat` / `52E127.zip`，通过托管在 GitHub Pages 的静态网页在**浏览器本地**完成差异合成与校验。

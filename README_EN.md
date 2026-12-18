@@ -1,4 +1,4 @@
-# ICOM ID-52 / ID-52E Custom Firmware (APRS · Offline Map · Simplified Chinese)
+# ICOM ID-52 / ID-52E Custom Firmware (APRS · Offline Map · English Built-in / Optional Simplified Chinese)
 
 <div align="center">
 
@@ -6,7 +6,7 @@
 
 </div>
 
-An open-source feature expansion and Simplified Chinese localization project based on the official **ICOM ID-52 / ID-52E v1.27 (`52E127.dat`)** firmware.
+An open-source feature expansion project based on the official **ICOM ID-52 / ID-52E v1.27 (`52E127.dat`)** firmware (English UI built-in, with optional Simplified Chinese localization).
 
 > **Open-Source & Copyright Notice**: This repository contains **zero bytes of proprietary ICOM firmware code or ready-to-flash `.dat` images**.  
 > All web patch files are **pure XOR differentials** (`orig ^ mod`, where every unmodified byte is `0x00`). Users must supply their own legally downloaded official `52E127.dat` / `52E127.zip` from ICOM's website and generate the patched firmware **100% locally in their browser** via the static GitHub Pages web patcher.
