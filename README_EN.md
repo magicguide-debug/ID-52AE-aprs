@@ -17,8 +17,6 @@ An open-source feature expansion project based on the official **ICOM ID-52 / ID
 
 👉 **Launch the Web Patcher**: <https://magicguide-debug.github.io/ID-52AE-aprs/>
 
-> Hosted statically via GitHub Pages (`Settings → Pages → Deploy from a branch → main / docs`).
-
 You can also run the web patcher locally from the repository root:
 
 ```bash

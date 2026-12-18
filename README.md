@@ -17,8 +17,6 @@
 
 👉 **直接打开在线修补工具**：<https://magicguide-debug.github.io/ID-52AE-aprs/>
 
-> 仓库已配置为通过 GitHub Pages（`Settings → Pages → Deploy from a branch → main / docs`）托管纯静态网页。
-
 本地预览网页也可以在仓库根目录运行：
 
 ```bash
