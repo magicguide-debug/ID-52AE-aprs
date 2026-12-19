@@ -5615,23 +5615,35 @@ static void aprs_render_hist_detail(void) {
                 oem_draw_text(102, y, 210, 20, pkt->comment, OEM_FONT_18, OEM_CID_TEXT, OEM_ALIGN_LEFT);
             }
         } else {
-            /* Position / Mic-E / Object Structured Fields (LAT / LON / MOV / COMMENT) */
+            /* Position / Mic-E / Object Structured Fields (LAT / LON / MOV / QSY / RIG / COMMENT) */
+            const char *mdev = (pkt->type == APRS_TYPE_MICE) ? aprs_mice_device_name(pkt->mice_dev) : (const char *)0;
+            const char *mst  = (pkt->type == APRS_TYPE_MICE) ? aprs_mice_status_name(pkt->mice_status) : (const char *)0;
+            uint8_t has_mice_row = (mdev != (const char *)0 || mst != (const char *)0) ? 1U : 0U;
+            uint8_t row_cnt = 2U; /* LAT + LON */
+            int16_t step;
+            if (pkt->type == APRS_TYPE_OBJECT && pkt->addressee[0]) row_cnt++;
+            if (pkt->has_course_speed || pkt->has_alt) row_cnt++;
+            if (pkt->qsy_freq_hz != 0UL) row_cnt++;
+            if (has_mice_row) row_cnt++;
+            step = (row_cnt >= 5U) ? 19 : 21;
+            if (row_cnt >= 5U) y = 81;
+
             if (pkt->type == APRS_TYPE_OBJECT && pkt->addressee[0]) {
                 oem_draw_text(102, y, 48, 20, "OBJ", OEM_FONT_18, OEM_CID_MUTED, OEM_ALIGN_LEFT);
                 oem_draw_text(150, y, 162, 20, pkt->addressee, OEM_FONT_18, OEM_CID_BRIGHT, OEM_ALIGN_RIGHT);
-                y = (int16_t)(y + 21);
+                y = (int16_t)(y + step);
             }
             p = 0U;
             p = str_append_coord(buf, p, sizeof(buf), pkt->lat_e5, 'N', 'S');
             oem_draw_text(102, y, 48, 20, "LAT", OEM_FONT_18, OEM_CID_MUTED, OEM_ALIGN_LEFT);
             oem_draw_text(150, y, 162, 20, buf, OEM_FONT_18, OEM_CID_BRIGHT, OEM_ALIGN_RIGHT);
-            y = (int16_t)(y + 21);
+            y = (int16_t)(y + step);
 
             p = 0U;
             p = str_append_coord(buf, p, sizeof(buf), pkt->lon_e5, 'E', 'W');
             oem_draw_text(102, y, 48, 20, "LON", OEM_FONT_18, OEM_CID_MUTED, OEM_ALIGN_LEFT);
             oem_draw_text(150, y, 162, 20, buf, OEM_FONT_18, OEM_CID_BRIGHT, OEM_ALIGN_RIGHT);
-            y = (int16_t)(y + 21);
+            y = (int16_t)(y + step);
 
             if (pkt->has_course_speed || pkt->has_alt) {
                 p = 0U;
@@ -5652,29 +5664,47 @@ static void aprs_render_hist_detail(void) {
                 }
                 oem_draw_text(102, y, 48, 20, "MOV", OEM_FONT_18, OEM_CID_MUTED, OEM_ALIGN_LEFT);
                 oem_draw_text(150, y, 162, 20, buf, OEM_FONT_18, OEM_CID_TEXT, OEM_ALIGN_RIGHT);
-                y = (int16_t)(y + 21);
+                y = (int16_t)(y + step);
             }
 
-            if (pkt->qsy_freq_hz != 0UL && y + 20 <= 222) {
+            if (pkt->qsy_freq_hz != 0UL && y + 19 <= 222) {
                 aprs_format_pkt_qsy_summary(pkt, buf, sizeof(buf));
                 oem_draw_text(102, y, 42, 20, "QSY", OEM_FONT_18, OEM_CID_MUTED, OEM_ALIGN_LEFT);
                 oem_draw_text(144, y, 168, 20, buf, OEM_FONT_18, OEM_CID_BRIGHT, OEM_ALIGN_RIGHT);
-                y = (int16_t)(y + 21);
+                y = (int16_t)(y + step);
             }
 
-            /* COMMENT block (wrapped lines up to y=222) */
-            if (y + 20 <= 222) {
-                const char *txt = pkt->comment[0] ? pkt->comment : pkt->raw_info;
-                oem_draw_text(102, y, 210, 19, "COMMENT", OEM_FONT_18, OEM_CID_MUTED, OEM_ALIGN_LEFT);
-                y = (int16_t)(y + 20);
-                while (*txt && y + 19 <= 225) {
-                    char linebuf[24];
-                    uint8_t k = 0U;
-                    while (txt[k] && k < 21U) { linebuf[k] = txt[k]; k++; }
-                    linebuf[k] = '\0';
-                    oem_draw_text(102, y, 210, 20, linebuf, OEM_FONT_18, OEM_CID_TEXT, OEM_ALIGN_LEFT);
-                    txt += k;
-                    y = (int16_t)(y + 20);
+            if (has_mice_row && y + 19 <= 222) {
+                p = 0U;
+                if (mdev) p = str_append(buf, p, sizeof(buf), mdev);
+                if (mdev && mst) p = str_append_ch(buf, p, sizeof(buf), ' ');
+                if (mst) p = str_append(buf, p, sizeof(buf), mst);
+                oem_draw_text(102, y, 42, 20, mdev ? "RIG" : "STS", OEM_FONT_18, OEM_CID_MUTED, OEM_ALIGN_LEFT);
+                oem_draw_text(144, y, 168, 20, buf, OEM_FONT_18,
+                              (pkt->mice_status == (uint8_t)APRS_MICE_ST_EMERGENCY) ? OEM_CID_BRIGHT : OEM_CID_TEXT,
+                              OEM_ALIGN_RIGHT);
+                y = (int16_t)(y + step);
+            }
+
+            /* COMMENT block (wrapped lines up to y=225) */
+            if (y + 19 <= 225) {
+                const char *txt = pkt->comment[0]
+                                      ? pkt->comment
+                                      : ((pkt->type == APRS_TYPE_MICE && has_mice_row) ? "" : pkt->raw_info);
+                if (*txt) {
+                    if (y + 39 <= 225) {
+                        oem_draw_text(102, y, 210, 19, "COMMENT", OEM_FONT_18, OEM_CID_MUTED, OEM_ALIGN_LEFT);
+                        y = (int16_t)(y + 19);
+                    }
+                    while (*txt && y + 19 <= 225) {
+                        char linebuf[24];
+                        uint8_t k = 0U;
+                        while (txt[k] && k < 21U) { linebuf[k] = txt[k]; k++; }
+                        linebuf[k] = '\0';
+                        oem_draw_text(102, y, 210, 20, linebuf, OEM_FONT_18, OEM_CID_TEXT, OEM_ALIGN_LEFT);
+                        txt += k;
+                        y = (int16_t)(y + 19);
+                    }
                 }
             }
         }
@@ -5944,10 +5974,20 @@ static __attribute__((noinline)) void aprs_render_vfo_overlays(void) {
         /* 4. BOTTOM FULL-WIDTH ROW (exact ROM rect +9624: x=19..301, y=212..245) */
         fb_draw_hline(18U, 210U, 284U, oem_div());
         {
-            const char *txt = pkt->comment[0] ? pkt->comment : pkt->raw_info;
+            const char *txt = pkt->comment[0] ? pkt->comment : (const char *)0;
             p = 0U;
             p = str_append(buf, p, sizeof(buf), "MSG: ");
-            p = str_append(buf, p, sizeof(buf), txt);
+            if (txt) {
+                p = str_append(buf, p, sizeof(buf), txt);
+            } else if (pkt->type == APRS_TYPE_MICE) {
+                const char *mdev = aprs_mice_device_name(pkt->mice_dev);
+                const char *mst  = aprs_mice_status_name(pkt->mice_status);
+                if (mdev) p = str_append(buf, p, sizeof(buf), mdev);
+                if (mdev && mst) p = str_append_ch(buf, p, sizeof(buf), ' ');
+                if (mst) p = str_append(buf, p, sizeof(buf), mst);
+            } else {
+                p = str_append(buf, p, sizeof(buf), pkt->raw_info);
+            }
             oem_draw_text(19, 216, 282, 24, buf, OEM_FONT_18, OEM_CID_TEXT, OEM_ALIGN_LEFT);
         }
 

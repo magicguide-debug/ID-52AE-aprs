@@ -54,6 +54,61 @@ typedef struct {
 #define APRS_QSY_DUP_MINUS  1U  /* Negative shift (DUP-) */
 #define APRS_QSY_DUP_PLUS   2U  /* Positive shift (DUP+) */
 
+/* Mic-E Device Type IDs per https://www.aprs.org/aprs12/mic-e-types.txt */
+typedef enum {
+    APRS_MICE_DEV_NONE = 0,
+    APRS_MICE_DEV_ORIG,         /* " ......." Original Mic-E */
+    APRS_MICE_DEV_THD7A,        /* ">......." Kenwood TH-D7A */
+    APRS_MICE_DEV_THD72,        /* ">......=" Kenwood TH-D72 */
+    APRS_MICE_DEV_THD74,        /* ">......^" Kenwood TH-D74 */
+    APRS_MICE_DEV_THD75,        /* ">......&" Kenwood TH-D75 */
+    APRS_MICE_DEV_TMD700,       /* "]......." Kenwood TM-D700 */
+    APRS_MICE_DEV_TMD710,       /* "]......=" Kenwood TM-D710 */
+    APRS_MICE_DEV_VX8,          /* "`......_ " Yaesu VX-8 */
+    APRS_MICE_DEV_FTM350,       /* "`......_\"" Yaesu FTM-350 */
+    APRS_MICE_DEV_VX8G,         /* "`......_#" Yaesu VX-8G */
+    APRS_MICE_DEV_FT1D,         /* "`......_$" Yaesu FT1D */
+    APRS_MICE_DEV_FTM400,       /* "`......_%" Yaesu FTM-400DR */
+    APRS_MICE_DEV_FTM100,       /* "`......_)" Yaesu FTM-100D */
+    APRS_MICE_DEV_FT2D,         /* "`......_(" Yaesu FT2D */
+    APRS_MICE_DEV_FT3D,         /* "`......_0" Yaesu FT3D */
+    APRS_MICE_DEV_FTM300,       /* "`......_1" Yaesu FTM-300D */
+    APRS_MICE_DEV_FTM200,       /* "`......_2" Yaesu FTM-200D */
+    APRS_MICE_DEV_FT5D,         /* "`......_3" Yaesu FT5D */
+    APRS_MICE_DEV_FTM500,       /* "`......_4" Yaesu FTM-500D */
+    APRS_MICE_DEV_AP510,        /* "`...... X" AP510 */
+    APRS_MICE_DEV_D578UV,       /* "`......(5" Anytone D578UV */
+    APRS_MICE_DEV_D878UV,       /* "'......(8" Anytone D878UV */
+    APRS_MICE_DEV_TT3,          /* "'......|3" Byonics TinyTrak3 */
+    APRS_MICE_DEV_TT4,          /* "'......|4" Byonics TinyTrak4 */
+    APRS_MICE_DEV_ANYFROG,      /* "T......^v" HinzTec anyfrog */
+    APRS_MICE_DEV_KISSOZ,       /* "T......*v" KissOZ Tracker */
+    APRS_MICE_DEV_DR7400,       /* "'......:4" SCS P4dragon DR-7400 */
+    APRS_MICE_DEV_DR7800,       /* "'......:8" SCS P4dragon DR-7800 */
+    APRS_MICE_DEV_MSG,          /* "`......Mv" Unknown message-capable Mic-E ("MicE-Msg") */
+    APRS_MICE_DEV_TRK           /* "'......Mv" Unknown tracker-only Mic-E ("McTrackr") */
+} aprs_mice_dev_t;
+
+/* Mic-E 3-bit Message / Status Codes (APRS 1.01 Chapter 10) */
+typedef enum {
+    APRS_MICE_ST_NONE = 0,
+    APRS_MICE_ST_EMERGENCY,
+    APRS_MICE_ST_PRIORITY,
+    APRS_MICE_ST_SPECIAL,
+    APRS_MICE_ST_COMMITTED,
+    APRS_MICE_ST_RETURNING,
+    APRS_MICE_ST_IN_SERVICE,
+    APRS_MICE_ST_EN_ROUTE,
+    APRS_MICE_ST_OFF_DUTY,
+    APRS_MICE_ST_CUSTOM_6,
+    APRS_MICE_ST_CUSTOM_5,
+    APRS_MICE_ST_CUSTOM_4,
+    APRS_MICE_ST_CUSTOM_3,
+    APRS_MICE_ST_CUSTOM_2,
+    APRS_MICE_ST_CUSTOM_1,
+    APRS_MICE_ST_CUSTOM_0
+} aprs_mice_status_t;
+
 typedef struct {
     uint32_t    rx_seq;                     /* Monotonic sequence number */
     uint8_t     band;                       /* 0 = Band A, 1 = Band B */
@@ -94,6 +149,8 @@ typedef struct {
     uint8_t     qsy_narrow;                 /* 0 = FM Wide, 1 = FM Narrow (t/c/d) */
     uint8_t     qsy_dup;                    /* APRS_QSY_DUP_* (0=Simplex, 1=DUP-, 2=DUP+) */
     uint8_t     qsy_is_dstar;               /* 1 = D-STAR ("D-STAR" / "D-STAR>...") per freqspec.txt */
+    uint8_t     mice_dev;                   /* aprs_mice_dev_t per aprs.org/aprs12/mic-e-types.txt */
+    uint8_t     mice_status;                /* aprs_mice_status_t (3-bit ABC status from Mic-E dest) */
 
     aprs_wx_t   wx;                         /* Structured weather data if APRS_TYPE_WEATHER */
 
@@ -117,6 +174,12 @@ const char *aprs_bearing_to_compass(uint16_t deg);
 
 /* Lookup short human-readable APRS symbol name (e.g. "Car", "HT", "WX", "Digi", "IGate") */
 const char *aprs_symbol_name(char table, char code);
+
+/* Lookup short Mic-E radio/device name per aprs.org/aprs12/mic-e-types.txt (NULL if NONE) */
+const char *aprs_mice_device_name(uint8_t dev_id);
+
+/* Lookup short Mic-E 3-bit status string (e.g. "En Route", "EMERGENCY", NULL if NONE) */
+const char *aprs_mice_status_name(uint8_t st_id);
 
 /* Integer trig helpers for Polar Radar & Compass Arrow: deg in [0..359], returns Q10 [-1024..+1024] */
 int16_t aprs_sin_q10(uint16_t deg);

@@ -315,11 +315,57 @@ static int parse_position_body(aprs_packet_t *pkt, const char *p, size_t len) {
     return parse_compressed_pos(pkt, p, len);
 }
 
+/* Helper: match Mic-E trailing 2-byte Manufacturer+Version ("Mv") per mic-e-types.txt */
+static uint8_t match_mice_mv(char t_char, char m, char v) {
+    if (m == '_') {
+        switch (v) {
+            case ' ': return (t_char == '`') ? (uint8_t)APRS_MICE_DEV_VX8 : 0U;
+            case '"': return (uint8_t)APRS_MICE_DEV_FTM350;
+            case '#': return (uint8_t)APRS_MICE_DEV_VX8G;
+            case '$': return (uint8_t)APRS_MICE_DEV_FT1D;
+            case '%': return (uint8_t)APRS_MICE_DEV_FTM400;
+            case ')': return (uint8_t)APRS_MICE_DEV_FTM100;
+            case '(': return (uint8_t)APRS_MICE_DEV_FT2D;
+            case '0': return (uint8_t)APRS_MICE_DEV_FT3D;
+            case '1': return (uint8_t)APRS_MICE_DEV_FTM300;
+            case '2': return (uint8_t)APRS_MICE_DEV_FTM200;
+            case '3': return (uint8_t)APRS_MICE_DEV_FT5D;
+            case '4': return (uint8_t)APRS_MICE_DEV_FTM500;
+            default:  return 0U;
+        }
+    }
+    if (m == '(') {
+        if (v == '5') return (uint8_t)APRS_MICE_DEV_D578UV;
+        if (v == '8') return (uint8_t)APRS_MICE_DEV_D878UV;
+        return 0U;
+    }
+    if (m == '|') {
+        if (v == '3') return (uint8_t)APRS_MICE_DEV_TT3;
+        if (v == '4') return (uint8_t)APRS_MICE_DEV_TT4;
+        return 0U;
+    }
+    if (t_char == '`' && m == ' ' && v == 'X') {
+        return (uint8_t)APRS_MICE_DEV_AP510;
+    }
+    if (t_char == '`' || t_char == '\'') {
+        if (m == ':') {
+            if (v == '4') return (uint8_t)APRS_MICE_DEV_DR7400;
+            if (v == '8') return (uint8_t)APRS_MICE_DEV_DR7800;
+        } else if (m == '^' && (uint8_t)v >= 0x21U && (uint8_t)v <= 0x7EU) {
+            return (uint8_t)APRS_MICE_DEV_ANYFROG;
+        } else if (m == '*' && (uint8_t)v >= 0x21U && (uint8_t)v <= 0x7EU) {
+            return (uint8_t)APRS_MICE_DEV_KISSOZ;
+        }
+    }
+    return 0U;
+}
+
 static int parse_mice(aprs_packet_t *pkt, const uint8_t *dst7, const char *info, size_t len) {
     if (len < 9) return 0;
 
     int digits[6];
     int is_north = 0, lon_off = 0, is_west = 0;
+    uint8_t std_bits = 0U, cust_bits = 0U;
     for (int i = 0; i < 6; i++) {
         char c = (char)(dst7[i] >> 1);
         int d = 0;
@@ -327,14 +373,18 @@ static int parse_mice(aprs_packet_t *pkt, const uint8_t *dst7, const char *info,
             d = c - '0';
         } else if (c >= 'A' && c <= 'J') {
             d = c - 'A';
+            if (i < 3) cust_bits |= (uint8_t)(1U << (2 - i));
         } else if (c >= 'P' && c <= 'Y') {
             d = c - 'P';
+            if (i < 3) std_bits |= (uint8_t)(1U << (2 - i));
             if (i == 3) is_north = 1;
             if (i == 4) lon_off = 100;
             if (i == 5) is_west = 1;
         } else if (c == 'K' || c == 'L' || c == 'Z') {
             d = 0;
+            if (c == 'K' && i < 3) cust_bits |= (uint8_t)(1U << (2 - i));
             if (c == 'Z') {
+                if (i < 3) std_bits |= (uint8_t)(1U << (2 - i));
                 if (i == 3) is_north = 1;
                 if (i == 4) lon_off = 100;
                 if (i == 5) is_west = 1;
@@ -343,6 +393,17 @@ static int parse_mice(aprs_packet_t *pkt, const uint8_t *dst7, const char *info,
             return 0;
         }
         digits[i] = d;
+    }
+
+    /* Decode 3-bit Mic-E Message / Status code (APRS 1.01 Ch. 10) */
+    if (std_bits == 0U && cust_bits == 0U) {
+        pkt->mice_status = (uint8_t)APRS_MICE_ST_EMERGENCY;
+    } else if (cust_bits == 0U) {
+        /* 1=Priority(2)..7=Off Duty(8) */
+        pkt->mice_status = (uint8_t)(APRS_MICE_ST_EMERGENCY + std_bits);
+    } else if (std_bits == 0U) {
+        /* 1=Custom-6(9)..7=Custom-0(15) */
+        pkt->mice_status = (uint8_t)(APRS_MICE_ST_OFF_DUTY + cust_bits);
     }
 
     int32_t lat_deg = digits[0] * 10 + digits[1];
@@ -386,22 +447,89 @@ static int parse_mice(aprs_packet_t *pkt, const uint8_t *dst7, const char *info,
     pkt->has_pos = 1;
     pkt->type = APRS_TYPE_MICE;
 
+    /* Parse Mic-E text field: "T[aaa}]....[Mv]" per https://www.aprs.org/aprs12/mic-e-types.txt */
     const char *c = info + 9;
     size_t clen = len - 9;
-    if (clen >= 4 && c[3] == '}' && (uint8_t)c[0] >= 33 && (uint8_t)c[1] >= 33 && (uint8_t)c[2] >= 33) {
+    while (clen > 0 && (c[clen - 1] == '\r' || c[clen - 1] == '\n')) {
+        clen--;
+    }
+
+    char t_char = 0;
+    if (clen >= 1 && (c[0] == ' ' || c[0] == '>' || c[0] == ']' || c[0] == '`' || c[0] == '\'')) {
+        /* Suppress recognized leading Mic-E TYPE byte 'T' from comment display per spec */
+        t_char = c[0];
+        c++;
+        clen--;
+    }
+
+    /* Optional Base-91 altitude "aaa}" immediately after T (or at start of legacy text) */
+    if (clen >= 4 && c[3] == '}' &&
+        (uint8_t)c[0] >= 33U && (uint8_t)c[0] <= 123U &&
+        (uint8_t)c[1] >= 33U && (uint8_t)c[1] <= 123U &&
+        (uint8_t)c[2] >= 33U && (uint8_t)c[2] <= 123U) {
         int32_t alt = ((int32_t)(c[0] - 33) * 8281) + ((int32_t)(c[1] - 33) * 91) + (c[2] - 33) - 10000;
         pkt->has_alt = 1;
         pkt->alt_m = alt;
         c += 4;
         clen -= 4;
-    } else if (clen >= 5 && (c[0] == '`' || c[0] == '\'' || c[0] == '>' || c[0] == ']') &&
-               c[4] == '}' && (uint8_t)c[1] >= 33 && (uint8_t)c[2] >= 33 && (uint8_t)c[3] >= 33) {
-        int32_t alt = ((int32_t)(c[1] - 33) * 8281) + ((int32_t)(c[2] - 33) * 91) + (c[3] - 33) - 10000;
-        pkt->has_alt = 1;
-        pkt->alt_m = alt;
-        c += 5;
-        clen -= 5;
     }
+
+    /* Identify radio/device type and strip recognized ending version/Mv bytes per mic-e-types.txt */
+    uint8_t dev = (uint8_t)APRS_MICE_DEV_NONE;
+    uint8_t stripped_suffix = 0U;
+    if (t_char == ' ') {
+        dev = (uint8_t)APRS_MICE_DEV_ORIG;
+    } else if (t_char == '>') {
+        if (clen >= 1 && c[clen - 1] == '=') {
+            dev = (uint8_t)APRS_MICE_DEV_THD72;
+            clen--;
+            stripped_suffix = 1U;
+        } else if (clen >= 1 && c[clen - 1] == '^') {
+            dev = (uint8_t)APRS_MICE_DEV_THD74;
+            clen--;
+            stripped_suffix = 1U;
+        } else if (clen >= 1 && c[clen - 1] == '&') {
+            dev = (uint8_t)APRS_MICE_DEV_THD75;
+            clen--;
+            stripped_suffix = 1U;
+        } else {
+            dev = (uint8_t)APRS_MICE_DEV_THD7A;
+        }
+    } else if (t_char == ']') {
+        if (clen >= 1 && c[clen - 1] == '=') {
+            dev = (uint8_t)APRS_MICE_DEV_TMD710;
+            clen--;
+            stripped_suffix = 1U;
+        } else {
+            dev = (uint8_t)APRS_MICE_DEV_TMD700;
+        }
+    } else if (t_char == '`' || t_char == '\'') {
+        if (clen >= 2) {
+            dev = match_mice_mv(t_char, c[clen - 2], c[clen - 1]);
+            if (dev != 0U) {
+                clen -= 2;
+                stripped_suffix = 1U;
+            }
+        }
+        /* Per mic-e-types.txt: if Mv is unrecognized, keep the trailing bytes in text
+         * and display "MicE-Msg" (`) or "McTrackr" (') */
+        if (dev == 0U) {
+            dev = (t_char == '`') ? (uint8_t)APRS_MICE_DEV_MSG : (uint8_t)APRS_MICE_DEV_TRK;
+        }
+    } else if (clen >= 2) {
+        /* Fallback for transmitters omitting leading T but appending standard Mv */
+        dev = match_mice_mv(0, c[clen - 2], c[clen - 1]);
+        if (dev != 0U) {
+            clen -= 2;
+            stripped_suffix = 1U;
+        }
+    }
+
+    if (stripped_suffix) {
+        while (clen > 0 && c[clen - 1] == ' ') clen--;
+    }
+
+    pkt->mice_dev = dev;
     str_copy_clean(pkt->comment, sizeof(pkt->comment), c, clen);
     return 1;
 }
@@ -744,6 +872,8 @@ static int aprs_parse_info_field(aprs_packet_t *pkt, const uint8_t *dst_ax25,
 
         case '`':
         case '\'':
+        case 0x1C:
+        case 0x1D:
             if (!dst_ax25 || !parse_mice(pkt, dst_ax25, info, info_len)) {
                 pkt->type = APRS_TYPE_MICE;
                 str_copy_clean(pkt->comment, sizeof(pkt->comment), info + 1, info_len - 1);
@@ -1070,6 +1200,63 @@ const char *aprs_symbol_name(char table, char code) {
         }
     }
     return "";
+}
+
+const char *aprs_mice_device_name(uint8_t dev_id) {
+    switch (dev_id) {
+        case APRS_MICE_DEV_ORIG:    return "Mic-E";
+        case APRS_MICE_DEV_THD7A:   return "TH-D7A";
+        case APRS_MICE_DEV_THD72:   return "TH-D72";
+        case APRS_MICE_DEV_THD74:   return "TH-D74";
+        case APRS_MICE_DEV_THD75:   return "TH-D75";
+        case APRS_MICE_DEV_TMD700:  return "TM-D700";
+        case APRS_MICE_DEV_TMD710:  return "TM-D710";
+        case APRS_MICE_DEV_VX8:     return "VX-8";
+        case APRS_MICE_DEV_FTM350:  return "FTM-350";
+        case APRS_MICE_DEV_VX8G:    return "VX-8G";
+        case APRS_MICE_DEV_FT1D:    return "FT1D";
+        case APRS_MICE_DEV_FTM400:  return "FTM-400";
+        case APRS_MICE_DEV_FTM100:  return "FTM-100";
+        case APRS_MICE_DEV_FT2D:    return "FT2D";
+        case APRS_MICE_DEV_FT3D:    return "FT3D";
+        case APRS_MICE_DEV_FTM300:  return "FTM-300";
+        case APRS_MICE_DEV_FTM200:  return "FTM-200";
+        case APRS_MICE_DEV_FT5D:    return "FT5D";
+        case APRS_MICE_DEV_FTM500:  return "FTM-500";
+        case APRS_MICE_DEV_AP510:   return "AP510";
+        case APRS_MICE_DEV_D578UV:  return "D578UV";
+        case APRS_MICE_DEV_D878UV:  return "D878UV";
+        case APRS_MICE_DEV_TT3:     return "TT3";
+        case APRS_MICE_DEV_TT4:     return "TT4";
+        case APRS_MICE_DEV_ANYFROG: return "Anyfrog";
+        case APRS_MICE_DEV_KISSOZ:  return "KissOZ";
+        case APRS_MICE_DEV_DR7400:  return "DR-7400";
+        case APRS_MICE_DEV_DR7800:  return "DR-7800";
+        case APRS_MICE_DEV_MSG:     return "MicE-Msg";
+        case APRS_MICE_DEV_TRK:     return "McTrackr";
+        default:                    return (const char *)0;
+    }
+}
+
+const char *aprs_mice_status_name(uint8_t st_id) {
+    switch (st_id) {
+        case APRS_MICE_ST_EMERGENCY:  return "EMERGENCY";
+        case APRS_MICE_ST_PRIORITY:   return "Priority";
+        case APRS_MICE_ST_SPECIAL:    return "Special";
+        case APRS_MICE_ST_COMMITTED:  return "Committed";
+        case APRS_MICE_ST_RETURNING:  return "Returning";
+        case APRS_MICE_ST_IN_SERVICE: return "InService";
+        case APRS_MICE_ST_EN_ROUTE:   return "En Route";
+        case APRS_MICE_ST_OFF_DUTY:   return "Off Duty";
+        case APRS_MICE_ST_CUSTOM_6:   return "Custom-6";
+        case APRS_MICE_ST_CUSTOM_5:   return "Custom-5";
+        case APRS_MICE_ST_CUSTOM_4:   return "Custom-4";
+        case APRS_MICE_ST_CUSTOM_3:   return "Custom-3";
+        case APRS_MICE_ST_CUSTOM_2:   return "Custom-2";
+        case APRS_MICE_ST_CUSTOM_1:   return "Custom-1";
+        case APRS_MICE_ST_CUSTOM_0:   return "Custom-0";
+        default:                      return (const char *)0;
+    }
 }
 
 size_t aprs_format_tnc2(const aprs_packet_t *pkt, char *buf, size_t buf_size) {
