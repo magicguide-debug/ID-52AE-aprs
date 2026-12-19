@@ -1,6 +1,6 @@
 {
   "formatVersion": 1,
-  "generatedAt": "2026-12-19T12:22:37Z",
+  "generatedAt": "2026-12-19T12:32:18Z",
   "device": {
     "model": "ICOM ID-52 / ID-52E",
     "modelTrailerHex": "3867",
@@ -64,11 +64,11 @@
       "imagePatches": {
         "1": {
           "file": "patches/aprs_cn_img1.xor.gz",
-          "gzipSize": 102712,
+          "gzipSize": 102832,
           "rawSize": 2097152,
-          "changedBytes": 127279,
-          "patchSha256": "5955590535541101efc34e03c0c0888c70e53680acb9429a86b4a5e7d43ef94c",
-          "targetSha256": "2b546e20352002144f1dcd3e2367673e354e013caa15b9331025a62bfaefd6cc"
+          "changedBytes": 127257,
+          "patchSha256": "c5580f5a51c2bc55c7929e02da0785cd42d22e5f0d07f2322aaf124b5d7491f5",
+          "targetSha256": "dc32bdf9f8699afd954eaa2d132e88f92915f55dd95b9cb9774e98a8957d5640"
         },
         "4": {
           "file": "patches/aprs_cn_img4.xor.gz",
@@ -79,7 +79,7 @@
           "targetSha256": "ce27dfcaaf948b2d96b5d87c6961322f34f9da31d106b45a3174df8eda1a66eb"
         }
       },
-      "totalPatchBytes": 7312596
+      "totalPatchBytes": 7312716
     },
     {
       "id": "aprs_en",
@@ -96,14 +96,14 @@
       "imagePatches": {
         "1": {
           "file": "patches/aprs_en_img1.xor.gz",
-          "gzipSize": 76686,
+          "gzipSize": 76646,
           "rawSize": 2097152,
-          "changedBytes": 96232,
-          "patchSha256": "9f3a1bde7bacc69cbed79cfb25d5aac23e009bbf2b5519819dbfbaf172e2cda4",
-          "targetSha256": "ea41070cb4f4058a03ecfc0384a64efff50470c89b5aa0e997e164beda951647"
+          "changedBytes": 96211,
+          "patchSha256": "b27940f565d852efe40b059ca8624e2ba133655c06c5f2a8feaacad9abe76d91",
+          "targetSha256": "304890c24635d63bddd53f2e5d53ed2b393cbca9df3d67476cdba1c7bc64b070"
         }
       },
-      "totalPatchBytes": 76686
+      "totalPatchBytes": 76646
     }
   ]
 }

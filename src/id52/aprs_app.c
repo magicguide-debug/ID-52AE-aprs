@@ -4208,11 +4208,11 @@ static void oem_draw_pri_extra_icon(uint8_t extra_idx, int16_t x, int16_t y,
                                     uint16_t size, uint8_t is_sel) {
     uint16_t dx, dy;
     const aprs_pri_icon32_t *ic;
-    uint8_t draw_dark_tile;
+    uint8_t dark_lift;
 
     if (extra_idx >= APRS_PRI_EXTRA_COUNT || size == 0U) return;
     ic = &APRS_PRI_EXTRA_ICONS[extra_idx];
-    draw_dark_tile = (oem_is_dark() && !is_sel) ? 1U : 0U;
+    dark_lift = (oem_is_dark() && !is_sel) ? 1U : 0U;
 
     for (dy = 0U; dy < size; dy++) {
         uint16_t sy = (uint16_t)(((uint32_t)dy * 32U) / size);
@@ -4222,14 +4222,14 @@ static void oem_draw_pri_extra_icon(uint8_t extra_idx, int16_t x, int16_t y,
             uint8_t byte = row[sx >> 1];
             uint8_t cidx = (sx & 1U) ? (uint8_t)(byte >> 4) : (uint8_t)(byte & 0x0FU);
             if (cidx != 0U) {
-                fb_set_pixel((int16_t)(x + (int16_t)dx), (int16_t)(y + (int16_t)dy), ic->pal[cidx - 1U]);
-            } else if (draw_dark_tile) {
-                /* Subtle rounded dark-slate pill so dark-outlined icons stay crisp on black theme */
-                uint16_t rx = (dx < (uint16_t)(size - 1U - dx)) ? dx : (uint16_t)(size - 1U - dx);
-                uint16_t ry = (dy < (uint16_t)(size - 1U - dy)) ? dy : (uint16_t)(size - 1U - dy);
-                if (rx + ry >= 3U) {
-                    fb_set_pixel((int16_t)(x + (int16_t)dx), (int16_t)(y + (int16_t)dy), 0x3186U);
+                uint16_t col = ic->pal[cidx - 1U];
+                if (dark_lift &&
+                    ((col >> 11) < 6U) && (((col >> 5) & 0x3FU) < 12U) && ((col & 0x1FU) < 6U)) {
+                    /* Lift pure-black strokes to mid-gray on black theme so they stay visible
+                     * while keeping transparent background 100% pure black (no gray box!) */
+                    col = 0x7BEFU;
                 }
+                fb_set_pixel((int16_t)(x + (int16_t)dx), (int16_t)(y + (int16_t)dy), col);
             }
         }
     }
