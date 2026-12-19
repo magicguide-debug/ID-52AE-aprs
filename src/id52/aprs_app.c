@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include "id52_api.h"
 #include "font8x8.h"
+#include "aprs_pri_icons.h"
 #include "../aprs/afsk_demod.h"
 #include "../aprs/afsk_mod.h"
 #include "../aprs/ax25_aprs.h"
@@ -4149,12 +4150,18 @@ static void oem_dprs_lookup_symbol(const aprs_packet_t *pkt, uint32_t *out_slot,
         uint32_t idx = (uint32_t)(sym_c - 0x21U);
         if (sym_t == (uint8_t)'/') {
             slot = tbl_pri[idx];
+            if (slot == 0UL && APRS_PRI_EXTRA_LUT[idx] != 0xFFU) {
+                slot = 0x80000000UL | (uint32_t)APRS_PRI_EXTRA_LUT[idx];
+            }
         } else if (sym_t == (uint8_t)'\\' ||
                    (sym_t >= (uint8_t)'0' && sym_t <= (uint8_t)'9') ||
                    (sym_t >= (uint8_t)'A' && sym_t <= (uint8_t)'Z')) {
             slot = tbl_alt[idx];
             if (slot == 0UL) {
                 slot = tbl_pri[idx];
+            }
+            if (slot == 0UL && APRS_PRI_EXTRA_LUT[idx] != 0xFFU) {
+                slot = 0x80000000UL | (uint32_t)APRS_PRI_EXTRA_LUT[idx];
             }
             if (sym_t >= (uint8_t)'0' && sym_t <= (uint8_t)'9') {
                 ovl = 39UL + (uint32_t)(sym_t - (uint8_t)'0');
@@ -4196,7 +4203,39 @@ static void oem_draw_envelope_icon(int16_t x, int16_t y, uint16_t size, uint8_t 
     fb_draw_line((int16_t)(ex + (int16_t)ew - 1), (int16_t)(ey + 1), cx, (int16_t)(cy + 1), fg);
 }
 
-/* Unified Native D-PRS Symbol Drawer (1:1 55x55 in Popup, scaled 36x36/32x32 in History) */
+/* Render supplemental 32x32 4bpp APRS Primary Table icon (from how.aprs.works/aprs-symbols/) */
+static void oem_draw_pri_extra_icon(uint8_t extra_idx, int16_t x, int16_t y,
+                                    uint16_t size, uint8_t is_sel) {
+    uint16_t dx, dy;
+    const aprs_pri_icon32_t *ic;
+    uint8_t draw_dark_tile;
+
+    if (extra_idx >= APRS_PRI_EXTRA_COUNT || size == 0U) return;
+    ic = &APRS_PRI_EXTRA_ICONS[extra_idx];
+    draw_dark_tile = (oem_is_dark() && !is_sel) ? 1U : 0U;
+
+    for (dy = 0U; dy < size; dy++) {
+        uint16_t sy = (uint16_t)(((uint32_t)dy * 32U) / size);
+        const uint8_t *row = &ic->pix[sy * 16U];
+        for (dx = 0U; dx < size; dx++) {
+            uint16_t sx = (uint16_t)(((uint32_t)dx * 32U) / size);
+            uint8_t byte = row[sx >> 1];
+            uint8_t cidx = (sx & 1U) ? (uint8_t)(byte >> 4) : (uint8_t)(byte & 0x0FU);
+            if (cidx != 0U) {
+                fb_set_pixel((int16_t)(x + (int16_t)dx), (int16_t)(y + (int16_t)dy), ic->pal[cidx - 1U]);
+            } else if (draw_dark_tile) {
+                /* Subtle rounded dark-slate pill so dark-outlined icons stay crisp on black theme */
+                uint16_t rx = (dx < (uint16_t)(size - 1U - dx)) ? dx : (uint16_t)(size - 1U - dx);
+                uint16_t ry = (dy < (uint16_t)(size - 1U - dy)) ? dy : (uint16_t)(size - 1U - dy);
+                if (rx + ry >= 3U) {
+                    fb_set_pixel((int16_t)(x + (int16_t)dx), (int16_t)(y + (int16_t)dy), 0x3186U);
+                }
+            }
+        }
+    }
+}
+
+/* Unified Native D-PRS Symbol Drawer (1:1 55x55 in Popup, scaled 42x42/32x32 in History) */
 static void oem_draw_dprs_symbol_box(const aprs_packet_t *pkt, int16_t x, int16_t y,
                                      uint16_t size, uint8_t is_sel) {
     uint32_t slot = 0UL, ovl = 0UL;
@@ -4204,6 +4243,20 @@ static void oem_draw_dprs_symbol_box(const aprs_packet_t *pkt, int16_t x, int16_
 
     if (slot == 0UL) {
         oem_draw_envelope_icon(x, y, size, is_sel);
+        return;
+    }
+
+    if ((slot & 0x80000000UL) != 0UL) {
+        oem_draw_pri_extra_icon((uint8_t)(slot & 0xFFU), x, y, size, is_sel);
+        if (ovl != 0UL) {
+            if (size == 55U) {
+                oem_blit_sprite(ovl, x, y, 1U);
+            } else {
+                uint16_t osz = (uint16_t)((size * 26U) / 55U);
+                if (osz < 14U) osz = 14U;
+                oem_blit_sprite_scaled(ovl, x, y, osz, osz, 0U);
+            }
+        }
         return;
     }
 
@@ -5527,19 +5580,10 @@ static void aprs_render_hist_detail(void) {
         /* TWO-COLUMN BI1BIF LAYOUT (Left: Native D-PRS Compass + Dist + Date | Right: Icon + Call + Fields) */
         fb_draw_line(97, 42, 97, 224, oem_div());
 
-        /* Left Column: Native 80x70 D-PRS Compass */
+        /* Left Column: Native 80x70 D-PRS Compass (y=46..116) */
         oem_draw_dprs_compass(8, 46, pkt->has_dist, pkt->dist_km10, pkt->bearing_deg, 0U);
 
-        /* Distance & Bearing directly below compass (matching BI1BIF step_34_shot_2!) */
-        p = 0U;
-        if (pkt->has_dist) {
-            p = str_append_fixed1(buf, p, sizeof(buf), (int32_t)pkt->dist_km10);
-            p = str_append(buf, p, sizeof(buf), " km");
-        } else {
-            p = str_append(buf, p, sizeof(buf), "-- km");
-        }
-        oem_draw_text(3, 121, 92, 22, buf, OEM_FONT_18, OEM_CID_BRIGHT, OEM_ALIGN_CENTER);
-
+        /* Bearing directly below compass, followed by Distance */
         p = 0U;
         if (pkt->has_dist) {
             p = str_append_u32(buf, p, sizeof(buf), pkt->bearing_deg, 3U);
@@ -5548,7 +5592,16 @@ static void aprs_render_hist_detail(void) {
         } else {
             p = str_append(buf, p, sizeof(buf), "NO FIX");
         }
-        oem_draw_text(3, 144, 92, 20, buf, OEM_FONT_18, OEM_CID_MUTED, OEM_ALIGN_CENTER);
+        oem_draw_text(3, 119, 92, 20, buf, OEM_FONT_18, OEM_CID_BRIGHT, OEM_ALIGN_CENTER);
+
+        p = 0U;
+        if (pkt->has_dist) {
+            p = str_append_fixed1(buf, p, sizeof(buf), (int32_t)pkt->dist_km10);
+            p = str_append(buf, p, sizeof(buf), " km");
+        } else {
+            p = str_append(buf, p, sizeof(buf), "-- km");
+        }
+        oem_draw_text(3, 142, 92, 22, buf, OEM_FONT_18, OEM_CID_TEXT, OEM_ALIGN_CENTER);
 
         /* Compact Date & Time at bottom of Left Column */
         p = 0U;
@@ -5559,14 +5612,11 @@ static void aprs_render_hist_detail(void) {
         p = str_append_ymd(buf, p, sizeof(buf), pkt->rx_year, pkt->rx_month, pkt->rx_day);
         oem_draw_text(2, 196, 94, 20, buf, OEM_FONT_18, OEM_CID_MUTED, OEM_ALIGN_CENTER);
 
-        /* Right Column: 32x32 Native D-PRS Symbol Icon + Large Callsign */
-        oem_draw_dprs_symbol_box(pkt, 102, 46, 32U, 0U);
-        {
-            uint32_t cfont = (pkt->src[0] && pkt->src[8] != '\0') ? OEM_FONT_21 : OEM_FONT_27;
-            oem_draw_text(138, (cfont == OEM_FONT_27) ? 47 : 50, 176, 28, pkt->src, cfont, OEM_CID_BRIGHT, OEM_ALIGN_LEFT);
-        }
+        /* Right Column: Larger 42x42 Native D-PRS Symbol Icon + Auto-Fit Large Callsign (34px -> 27px -> 21px) */
+        oem_draw_dprs_symbol_box(pkt, 101, 44, 42U, 0U);
+        oem_draw_menu_text(147, 48, 167, 36, pkt->src, OEM_CID_BRIGHT, OEM_ALIGN_LEFT);
 
-        y = 84;
+        y = 90;
         if (pkt->type == APRS_TYPE_WEATHER || pkt->wx.valid != 0U) {
             /* Structured Weather Key-Value Table (matching BI1BIF step_34_shot_1!) */
             if (pkt->wx.valid & APRS_WX_TEMP) {
@@ -5625,8 +5675,8 @@ static void aprs_render_hist_detail(void) {
             if (pkt->has_course_speed || pkt->has_alt) row_cnt++;
             if (pkt->qsy_freq_hz != 0UL) row_cnt++;
             if (has_mice_row) row_cnt++;
-            step = (row_cnt >= 5U) ? 19 : 21;
-            if (row_cnt >= 5U) y = 81;
+            step = (row_cnt >= 5U) ? 19 : 20;
+            if (row_cnt >= 5U) y = 89;
 
             if (pkt->type == APRS_TYPE_OBJECT && pkt->addressee[0]) {
                 oem_draw_text(102, y, 48, 20, "OBJ", OEM_FONT_18, OEM_CID_MUTED, OEM_ALIGN_LEFT);
@@ -5710,8 +5760,8 @@ static void aprs_render_hist_detail(void) {
         }
     } else {
         /* SINGLE-COLUMN BI1BIF LAYOUT (Message / Status / Raw) */
-        oem_draw_dprs_symbol_box(pkt, 12, 46, 36U, 0U);
-        oem_draw_text(54, 48, 165, 28, pkt->src, OEM_FONT_27, OEM_CID_BRIGHT, OEM_ALIGN_LEFT);
+        oem_draw_dprs_symbol_box(pkt, 12, 44, 42U, 0U);
+        oem_draw_menu_text(58, 48, 152, 36, pkt->src, OEM_CID_BRIGHT, OEM_ALIGN_LEFT);
 
         p = 0U;
         p = str_append_hms(buf, p, sizeof(buf), pkt->rx_hour, pkt->rx_min, pkt->rx_sec);
