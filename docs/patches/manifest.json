@@ -1,6 +1,9 @@
 {
   "formatVersion": 1,
-  "generatedAt": "2026-12-21T06:47:07Z",
+  "patchVersion": "v2026.12.21",
+  "updatedAt": "2026-12-21 15:06",
+  "buildId": "8f1832aa",
+  "generatedAt": "2026-12-21T07:06:15Z",
   "device": {
     "model": "ICOM ID-52 / ID-52E",
     "modelTrailerHex": "3867",

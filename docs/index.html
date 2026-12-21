@@ -145,6 +145,13 @@
       color: #fcd34d;
     }
 
+    .badge.version {
+      background: rgba(168, 85, 247, 0.14);
+      border-color: rgba(192, 132, 252, 0.42);
+      color: #e9d5ff;
+      font-family: var(--mono);
+    }
+
     /* Cards */
     .card {
       background: var(--bg-card);
@@ -512,6 +519,7 @@
     </header>
 
     <div class="badges">
+      <span id="versionBadge" class="badge version" style="display:none;"></span>
       <span class="badge" data-i18n="badgeBase">基准版本：ICOM ID-52 / ID-52E v1.27 (52E127.dat)</span>
       <span class="badge green" data-i18n="badgeLocal">100% 浏览器本地运行 · 文件永不上传</span>
       <span class="badge amber" data-i18n="badgeLegal">开源仓库零原厂固件字节 · Bootloader 严格只读</span>
@@ -673,6 +681,7 @@
         patchSizeLabel: '补丁体积',
         outputLabel: '输出文件',
         extromLabel: '字库版本',
+        versionBadge: (ver, upd, bid) => `补丁版本：${ver} · 更新 ${upd}${bid ? ' · #' + bid : ''}`,
         steps: {
           unzip: '正在从 ZIP 解压官方 52E127.dat',
           verify_stock: '正在校验原厂固件 SHA-256 与 4 段 MD5',
@@ -731,6 +740,7 @@
         patchSizeLabel: 'Patch Size',
         outputLabel: 'Output',
         extromLabel: 'ExtROM',
+        versionBadge: (ver, upd, bid) => `Patch: ${ver} · Updated ${upd}${bid ? ' · #' + bid : ''}`,
         steps: {
           unzip: 'Extracting 52E127.dat from ZIP archive',
           verify_stock: 'Verifying stock SHA-256 & 4 block MD5 checksums',
@@ -792,7 +802,25 @@
       document.querySelectorAll('.lang-btn').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.lang === lang);
       });
+      renderVersionBadge();
       renderVariants();
+    }
+
+    function renderVersionBadge() {
+      const el = $('versionBadge');
+      if (!manifest) {
+        el.style.display = 'none';
+        return;
+      }
+      const ver = manifest.patchVersion || (manifest.generatedAt ? 'v' + manifest.generatedAt.slice(0, 10).replace(/-/g, '.') : '');
+      const upd = manifest.updatedAt || (manifest.generatedAt ? manifest.generatedAt.replace('T', ' ').slice(0, 16) + ' UTC' : '');
+      const bid = manifest.buildId || '';
+      if (!ver) {
+        el.style.display = 'none';
+        return;
+      }
+      el.textContent = I18N[lang].versionBadge(ver, upd, bid);
+      el.style.display = 'inline-flex';
     }
 
     function renderVariants() {
@@ -903,6 +931,8 @@
         lastBlobUrl = null;
       }
 
+      const verTag = manifest.patchVersion ? `${manifest.patchVersion} (${manifest.updatedAt || manifest.generatedAt}, #${manifest.buildId || ''})` : '';
+      if (verTag) appendLog(`Patch version: ${verTag}`);
       appendLog(`Target variant: ${variant.id} -> ${variant.outputFilename}`);
       appendLog(`Reading local file: ${selectedFile.name} (${selectedFile.size.toLocaleString()} B)`);
 
@@ -1022,11 +1052,12 @@
       applyLang();
       if (location.protocol === 'file:') return;
       try {
-        const resp = await fetch('patches/manifest.json', { cache: 'no-cache' });
+        const resp = await fetch(`patches/manifest.json?t=${Date.now()}`, { cache: 'no-store' });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         manifest = await resp.json();
         const def = manifest.variants.find((v) => v.recommended) || manifest.variants[0];
         selectedVariantId = def ? def.id : null;
+        renderVersionBadge();
         renderVariants();
         updateButtons();
       } catch (e) {

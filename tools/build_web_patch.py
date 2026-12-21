@@ -240,9 +240,16 @@ def main() -> int:
         print(f"\nBuilding delta for [{meta['id']}] from {mod_path.name} ...")
         variants_out.append(build_variant(meta, stock_hdr, stock_imgs, mod_path, OUT_DIR))
 
+    now_local = datetime.now().astimezone()
+    now_utc = now_local.astimezone(timezone.utc)
+    build_id = variants_out[0]["imagePatches"]["1"]["targetSha256"][:8]
+
     manifest = {
         "formatVersion": 1,
-        "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "patchVersion": f"v{now_local.strftime('%Y.%m.%d')}",
+        "updatedAt": now_local.strftime("%Y-%m-%d %H:%M"),
+        "buildId": build_id,
+        "generatedAt": now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "device": {
             "model": "ICOM ID-52 / ID-52E",
             "modelTrailerHex": MODEL_TRAILER.hex(),
