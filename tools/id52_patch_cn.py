@@ -48,6 +48,7 @@ from id52_patch_aprs import (
     encode_rx_bra_a,
     encode_rx_bsr_a,
     parse_nm_symbols,
+    patch_custom_key_aprs_tx,
     patch_quick_map_menu,
     run_tool,
     swap32_bytes,
@@ -187,6 +188,11 @@ def build_cn_firmware(
          "-Wl,-u,_bt_doozy_hook_bt_rx_has",
          "-Wl,-u,_bt_doozy_hook_spp_poll_guard",
          "-Wl,-u,_bt_doozy_dvgw_tick",
+         "-Wl,-u,_aprs_custom_key_remap_hook",
+         "-Wl,-u,_aprs_remmic_opt_tbl",
+         "-Wl,-u,_aprs_btplay_opt_tbl",
+         "-Wl,-u,_aprs_opt_tx_en",
+         "-Wl,-u,_aprs_opt_tx_jp",
          f"-Wl,-T,{ld_script}", f"-Wl,-Map,{map_path}", "-o", str(elf_path)]
         + [str(o) for o in objs]
     )
@@ -252,6 +258,7 @@ def build_cn_firmware(
         ("bt_doozy_rx_has",    HOOK_SITES["bt_doozy_rx_has"],    encode_rx_bsr_a(0xFFEBBDAB, syms["bt_doozy_hook_bt_rx_has"])),
         ("bt_doozy_spp_guard", HOOK_SITES["bt_doozy_spp_guard"], encode_rx_bsr_a(0xFFEE3BF0, syms["bt_doozy_hook_spp_poll_guard"])),
         ("bt_doozy_dvgw_tick", HOOK_SITES["bt_doozy_dvgw_tick"], encode_rx_bsr_a(0xFFEE3CB3, syms["bt_doozy_dvgw_tick"]) + b"\x03\x03"),
+        ("custom_key_remap",   HOOK_SITES["custom_key_remap"],   encode_rx_bra_a(0xFFEB232C, syms["aprs_custom_key_remap_hook"]) + b"\x03" * 5),
     ]
     for name, (addr, expected_orig), new_bytes in hook_patches:
         off = addr - BASE_ADDR
@@ -333,6 +340,9 @@ def build_cn_firmware(
 
     if missing_keys:
         raise RuntimeError(f"Missing {len(missing_keys)} keys in {dict_tsv}: {missing_keys[:5]}")
+
+    # Patch Remote MIC [A]/[B] & BT Headset [PLAY] option tables AFTER CN string relocation
+    patch_custom_key_aprs_tx(img1, syms)
 
     # Dedicated 4-pointer option table for Display Language & System Language
     #   [0] English, [1] Chinese, [2] 英文, [3] 简体中文

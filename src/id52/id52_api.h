@@ -230,6 +230,11 @@ typedef void (*id52_key_short_long_fn)(id52_key_handler_fn short_cb, id52_key_ha
 #define ID52_KEY_POWER_IDX   0x04U                                        /* Physical [POWER] press (tbl[4]=0xFFEB4051) */
 #define ID52_PWR_CAPTURE_EN  (*(const volatile uint8_t *)0x0003D70EUL)    /* 0=OFF, 1=ON (Screen Capture [PWR] Key) */
 #define ID52_KEY_LOCK_REG    (*(const volatile uint8_t *)0x0003D736UL)    /* bit5=1: Key Lock active */
+#define ID52_REMMIC_A_KEY    (*(const volatile uint8_t *)0x0003D6D1UL)    /* Function -> Remote MIC Key -> RX/Standby [A] (0..29 stock, 30=APRS TX) */
+#define ID52_REMMIC_B_KEY    (*(const volatile uint8_t *)0x0003D6D2UL)    /* Function -> Remote MIC Key -> RX/Standby [B] (0..29 stock, 30=APRS TX) */
+#define ID52_BT_PLAY_KEY     (*(const volatile uint8_t *)0x0003D6D5UL)    /* BT Set -> Headset -> Icom Headset -> Custom Key [PLAY] (0..29 stock, 30=APRS TX) */
+#define ID52_TX_STATE_FLAG   (*(const volatile uint8_t *)0x0004BA7FUL)    /* Non-zero while radio is transmitting */
+#define ID52_CUSTOM_KEY_APRS_TX 30U                                       /* Extended option index 30 (0x1E) = APRS TX */
 
 /* Hardware-confirmed key indices:
  *   MENU Page 0 (2D Icon Grid): UP=0x47, DOWN=0x49, LEFT=0x4B, RIGHT=0x4D (repeats: 0x48/4A/4C/4E)

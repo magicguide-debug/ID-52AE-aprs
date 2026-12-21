@@ -25,6 +25,21 @@ static inline uint8_t aprs_is_cn(void) { return 0U; }
 __attribute__((used))
 const char aprs_menu_label[8] = "APRS";
 
+/* Stock Remote MIC [A]/[B] & BT Icom Headset [PLAY] extended option tables (62 ptrs: 31 EN + 31 JP/CN).
+ * Populated at patch time by patch_custom_key_aprs_tx() after CN string relocation; non-zero sentinel keeps in .rodata! */
+__attribute__((used))
+const char aprs_opt_tx_en[8] = "APRS TX";
+__attribute__((used))
+#ifdef APRS_CN_UI
+const char aprs_opt_tx_jp[16] = CN_OPT_APRS_TX;
+#else
+const char aprs_opt_tx_jp[16] = "APRS TX";
+#endif
+__attribute__((used))
+const uint32_t aprs_remmic_opt_tbl[62] = { 0xDEADBEEFUL };
+__attribute__((used))
+const uint32_t aprs_btplay_opt_tbl[62] = { 0xDEADBEEFUL };
+
 /* VFO & MR QUICK -> APRS Map menu labels (patched into unused QUICK ID 0 @ 0xFFE1B8F4+44/+48) */
 __attribute__((used))
 const char aprs_quick_map_en[12] = "APRS Map";
@@ -589,6 +604,7 @@ typedef struct {
     uint8_t  map_file_epoch;    /* Incremented whenever a *.MAP file is loaded */
     uint8_t  map_dir_last;      /* Active slot (0 or 1) in map_dir_cache[2] */
     uint8_t  map_ret_view;      /* 0 = VFO QUICK launch; VIEW_HIST_LIST/DETAIL = return to APRS History on BACK */
+    volatile uint8_t ext_tx_pending; /* 1 = Remote MIC [A]/[B] or BT [PLAY] APRS TX pressed */
     char     map_path[80];      /* Active discovered C:\ID-52\MAPS\<file>.MAP path */
     char     map_diag[20];      /* Compact diagnostic string shown ONLY when !map_loaded */
 
@@ -5080,8 +5096,15 @@ static uint8_t aprs_render_opt_select(uint16_t *out_y0, uint16_t *out_y1) {
     uint16_t rw     = (cnt > vis) ? 309U : 318U;
     uint8_t cur_theme = oem_is_dark();
     uint8_t cur_lang  = aprs_is_cn();
-    uint16_t dyn_hash = (setting == 1U && ID52_PWR_CAPTURE_EN != 0U) ? 1U :
-                        (setting == 2U ? (uint16_t)(((uint16_t)g_aprs.msg_tx_state << 4) | (g_aprs.msg_tx_rem & 0x0FU)) : 0U);
+    uint16_t dyn_hash = 0U;
+    if (setting == 1U) {
+        dyn_hash = (uint16_t)(((ID52_PWR_CAPTURE_EN != 0U) ? 1U : 0U) |
+                              ((ID52_REMMIC_A_KEY == ID52_CUSTOM_KEY_APRS_TX) ? 2U : 0U) |
+                              ((ID52_REMMIC_B_KEY == ID52_CUSTOM_KEY_APRS_TX) ? 4U : 0U) |
+                              ((ID52_BT_PLAY_KEY  == ID52_CUSTOM_KEY_APRS_TX) ? 8U : 0U));
+    } else if (setting == 2U) {
+        dyn_hash = (uint16_t)(((uint16_t)g_aprs.msg_tx_state << 4) | (g_aprs.msg_tx_rem & 0x0FU));
+    }
     uint8_t row;
 
     if (cnt == 0U) {
@@ -5158,24 +5181,53 @@ static uint8_t aprs_render_opt_select(uint16_t *out_y0, uint16_t *out_y1) {
 
     fb_draw_oem_scrollbar(scroll, vis, cnt);
 
-    /* Setting #1 (TX Shortcut): show live stock [POWER] Screen Capture reminder below the 3 options */
+    /* Setting #1 (TX Shortcut): show live External Shortcut Keys (MIC [A]/[B], BT [PLAY]) + [POWER] Capture status */
     if (setting == 1U) {
         uint8_t cap_flag = (ID52_PWR_CAPTURE_EN != 0U) ? 1U : 0U;
+        uint8_t mic_a_on = (ID52_REMMIC_A_KEY == ID52_CUSTOM_KEY_APRS_TX) ? 1U : 0U;
+        uint8_t mic_b_on = (ID52_REMMIC_B_KEY == ID52_CUSTOM_KEY_APRS_TX) ? 1U : 0U;
+        uint8_t bt_pl_on = (ID52_BT_PLAY_KEY  == ID52_CUSTOM_KEY_APRS_TX) ? 1U : 0U;
+        uint8_t any_ext  = (uint8_t)(mic_a_on | mic_b_on | bt_pl_on);
         uint32_t fnt = aprs_is_cn() ? OEM_FONT_21 : OEM_FONT_18;
-        fb_draw_rect(8U, 170U, 304U, 98U, cap_flag ? 0xF800U : oem_border());
-        if (cap_flag) {
-            oem_draw_text(14, 178, 292, 26, LSTR("! [PWR] Capture: ON", CN_CAP_WARN_ON),
-                          OEM_FONT_21, OEM_CID_RED, OEM_ALIGN_LEFT);
-            oem_draw_text(14, 208, 292, 24, LSTR("TX overrides [PWR] Capture", CN_CAP_WARN_SUB1),
+
+        /* Box 1 (y=164..216): Live External Hardware APRS TX Shortcuts (Remote MIC A/B + BT PLAY) */
+        fb_draw_rect(8U, 164U, 304U, 52U, any_ext ? oem_accent() : oem_border());
+        if (any_ext) {
+            char ext_buf[48];
+            size_t ep = 0U;
+            ext_buf[0] = '\0';
+            if (mic_a_on) {
+                ep = str_append(ext_buf, ep, sizeof(ext_buf), LSTR("MIC[A]", CN_EXT_MIC_A));
+            }
+            if (mic_b_on) {
+                if (ep > 0U) ep = str_append(ext_buf, ep, sizeof(ext_buf), "  ");
+                ep = str_append(ext_buf, ep, sizeof(ext_buf), LSTR("MIC[B]", CN_EXT_MIC_B));
+            }
+            if (bt_pl_on) {
+                if (ep > 0U) ep = str_append(ext_buf, ep, sizeof(ext_buf), "  ");
+                (void)str_append(ext_buf, ep, sizeof(ext_buf), LSTR("BT[PLAY]", CN_EXT_BT_PLAY));
+            }
+            oem_draw_text(14, 167, 292, 23, LSTR("Ext TX Keys: ON", CN_EXT_KEY_ON),
+                          OEM_FONT_21, OEM_CID_BRIGHT, OEM_ALIGN_LEFT);
+            oem_draw_text(14, 191, 292, 22, ext_buf, fnt, OEM_CID_BRIGHT, OEM_ALIGN_LEFT);
+        } else {
+            oem_draw_text(14, 167, 292, 23, LSTR("Ext TX Keys: OFF", CN_EXT_KEY_OFF),
+                          OEM_FONT_21, OEM_CID_MUTED, OEM_ALIGN_LEFT);
+            oem_draw_text(14, 191, 292, 22, LSTR("SET->Func MIC / BT PLAY", CN_EXT_KEY_HINT),
                           fnt, OEM_CID_MUTED, OEM_ALIGN_LEFT);
-            oem_draw_text(14, 236, 292, 24, LSTR("SET -> Function -> Capture", CN_CAP_WARN_SUB2),
+        }
+
+        /* Box 2 (y=220..274): Stock [POWER] Screen Capture reminder */
+        fb_draw_rect(8U, 220U, 304U, 54U, cap_flag ? 0xF800U : oem_border());
+        if (cap_flag) {
+            oem_draw_text(14, 224, 292, 23, LSTR("! [PWR] Capture: ON", CN_CAP_WARN_ON),
+                          OEM_FONT_21, OEM_CID_RED, OEM_ALIGN_LEFT);
+            oem_draw_text(14, 249, 292, 22, LSTR("TX overrides [PWR] Capture", CN_CAP_WARN_SUB1),
                           fnt, OEM_CID_MUTED, OEM_ALIGN_LEFT);
         } else {
-            oem_draw_text(14, 178, 292, 26, LSTR("[PWR] Capture: OFF", CN_CAP_INFO_OFF),
-                          OEM_FONT_21, OEM_CID_BRIGHT, OEM_ALIGN_LEFT);
-            oem_draw_text(14, 208, 292, 24, LSTR("Short-press [PWR] on VFO", CN_CAP_INFO_SUB1),
-                          fnt, OEM_CID_MUTED, OEM_ALIGN_LEFT);
-            oem_draw_text(14, 236, 292, 24, LSTR("Long-press Off unchanged", CN_CAP_INFO_SUB2),
+            oem_draw_text(14, 224, 292, 23, LSTR("[PWR] Capture: OFF", CN_CAP_INFO_OFF),
+                          OEM_FONT_21, OEM_CID_TEXT, OEM_ALIGN_LEFT);
+            oem_draw_text(14, 249, 292, 22, LSTR("Short [PWR] TX / Long Off", CN_CAP_INFO_SUB1),
                           fnt, OEM_CID_MUTED, OEM_ALIGN_LEFT);
         }
     }
@@ -6782,11 +6834,8 @@ void aprs_lcd_frame_hook(void) {
 static __attribute__((noinline)) uint32_t aprs_key_handle_active(uint16_t key_idx, const uint32_t *tbl);
 
 #ifndef APRS_SMOKE_TEST
-/* Short-press [POWER] release callback registered via stock 0xFFEB1FA2 (never interferes with long-press Power OFF!) */
-static __attribute__((noinline)) uint32_t aprs_pwr_short_tx_cb(void) {
-    if (!id52_power_normal() || !aprs_state_valid() || !g_aprs.tx_pwr_key_en) {
-        return ID52_BEEP_NONE;
-    }
+/* Shared hardware shortcut APRS TX trigger (used by [POWER] short-press, Remote MIC [A]/[B], and BT [PLAY]) */
+static __attribute__((noinline)) uint32_t aprs_ext_shortcut_tx(void) {
     if ((ID52_KEY_LOCK_REG & 0x20U) != 0U) {
         id52_key_lock_flash();
         return ID52_BEEP_ERROR;
@@ -6802,6 +6851,69 @@ static __attribute__((noinline)) uint32_t aprs_pwr_short_tx_cb(void) {
     }
     return ID52_BEEP_ERROR;
 }
+
+/* Short-press [POWER] release callback registered via stock 0xFFEB1FA2 (never interferes with long-press Power OFF!) */
+static __attribute__((noinline)) uint32_t aprs_pwr_short_tx_cb(void) {
+    if (!id52_power_normal() || !aprs_state_valid() || !g_aprs.tx_pwr_key_en) {
+        return ID52_BEEP_NONE;
+    }
+    return aprs_ext_shortcut_tx();
+}
+
+/* Intercept stock Remote MIC [A]/[B] (raw 24/64, 25/65) and BT Headset [PLAY] (raw 16/19) @ 0xFFEB232C.
+ * Returns 1 (stock "---" safe NOP key) when assigned to option 30 (APRS TX), else 0xFFFFFFFF to run stock ROM. */
+__attribute__((used, noinline))
+uint32_t aprs_custom_key_remap_check(uint32_t raw_key) {
+    if (id52_power_normal() && aprs_state_valid()) {
+        uint8_t is_aprs = 0U;
+        uint8_t is_init = 0U;
+        if (raw_key == 24UL || raw_key == 64UL) {
+            if (ID52_REMMIC_A_KEY == ID52_CUSTOM_KEY_APRS_TX) {
+                is_aprs = 1U;
+                is_init = (raw_key == 24UL) ? 1U : 0U;
+            }
+        } else if (raw_key == 25UL || raw_key == 65UL) {
+            if (ID52_REMMIC_B_KEY == ID52_CUSTOM_KEY_APRS_TX) {
+                is_aprs = 1U;
+                is_init = (raw_key == 25UL) ? 1U : 0U;
+            }
+        } else if (raw_key == 16UL || raw_key == 19UL) {
+            if (ID52_BT_PLAY_KEY == ID52_CUSTOM_KEY_APRS_TX &&
+                ID52_CUR_SCREEN_ID != 12U && ID52_CUR_SCREEN_ID != 18U) {
+                is_aprs = 1U;
+                is_init = (raw_key == 16UL) ? 1U : 0U;
+            }
+        }
+        if (is_aprs) {
+            if (is_init && ID52_TX_STATE_FLAG == 0U) {
+                g_aprs.ext_tx_pending = 1U;
+            }
+            return 1UL;
+        }
+    }
+    return 0xFFFFFFFFUL;
+}
+
+/* Hook trampoline at 0xFFEB232C (replaces: cmp #16, r1; mov.l #0x3bbd4, r14 -> jumps to 0xFFEB2335 if unhandled) */
+__attribute__((naked, used))
+void aprs_custom_key_remap_hook(void) {
+    __asm__ volatile (
+        "pushm r1-r5\n"
+        "bsr.a _aprs_custom_key_remap_check\n"
+        "cmp #-1, r1\n"
+        "beq 1f\n"
+        "mov.l r1, r14\n"
+        "popm r1-r5\n"
+        "mov.l r14, r1\n"
+        "rts\n"
+        "1:\n"
+        "popm r1-r5\n"
+        "mov.l #0x0003BBD4, r14\n"
+        "mov.l #0xFFEB2335, r15\n"
+        "cmp #16, r1\n"
+        "jmp r15\n"
+    );
+}
 #endif
 
 __attribute__((used))
@@ -6811,6 +6923,16 @@ uint32_t aprs_key_dispatch_hook(void) {
 
     if (id52_power_normal() && aprs_state_valid()) {
 #ifndef APRS_SMOKE_TEST
+        /* Remote MIC [A]/[B] or Icom BT Headset [PLAY] assigned to APRS TX (option 30) */
+        if (g_aprs.ext_tx_pending != 0U) {
+            g_aprs.ext_tx_pending = 0U;
+            if (ID52_QUICK_MENU_ID == 0U &&
+                ((!g_aprs.ui_active && ID52_CUR_SCREEN_ID == 1U) ||
+                 (g_aprs.ui_active && g_aprs.view_mode == VIEW_MAP))) {
+                return aprs_ext_shortcut_tx();
+            }
+            return ID52_BEEP_NONE;
+        }
         /* Short-press [POWER] on main VFO / APRS Map screen -> APRS manual beacon TX (long-press >=1s powers off normally!) */
         if (key_idx == ID52_KEY_POWER_IDX && g_aprs.tx_pwr_key_en != 0U &&
             ID52_CUR_SCREEN_ID == 1U && ID52_QUICK_MENU_ID == 0U) {

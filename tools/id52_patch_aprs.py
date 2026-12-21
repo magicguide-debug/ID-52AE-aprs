@@ -43,7 +43,61 @@ HOOK_SITES = {
     "bt_doozy_rx_has":    (0xFFEBBDAB, bytes.fromhex("05 ba a7 fc")),                   # bsr.a 0xFFE86565 (bt_module_has_spp)
     "bt_doozy_spp_guard": (0xFFEE3BF0, bytes.fromhex("05 8f bd fd")),                   # bsr.a 0xFFEBF97F (bt_spp_poll guard)
     "bt_doozy_dvgw_tick": (0xFFEE3CB3, bytes.fromhex("39 70 f5 39 fa f8")),             # bsr.w 0xFFEE3223; bsr.w 0xFFEE35B0
+    "custom_key_remap":   (0xFFEB232C, bytes.fromhex("75 51 10 fb e2 d4 bb 03 00")),    # cmp #16, r1; mov.l #0x3bbd4, r14
 }
+
+# Verified Remote MIC [A]/[B] (RX/Standby) & BT Icom Headset [PLAY] setting descriptors (0xFFE2AF58 table, 68B each)
+REMMIC_A_MAX_ADDR  = 0xFFE2B5C8     # byte 0 = 0x1D (29 -> 30)
+REMMIC_A_OPT_ADDR  = 0xFFE2B5F8     # u32 BE = 0xFFE29F10 -> aprs_remmic_opt_tbl
+REMMIC_B_MAX_ADDR  = 0xFFE2B60C     # byte 0 = 0x1D (29 -> 30)
+REMMIC_B_OPT_ADDR  = 0xFFE2B63C     # u32 BE = 0xFFE29F10 -> aprs_remmic_opt_tbl
+BT_PLAY_MAX_ADDR   = 0xFFE2F434     # byte 0 = 0x1D (29 -> 30)
+BT_PLAY_OPT_ADDR   = 0xFFE2F464     # u32 BE = 0xFFE2A028 -> aprs_btplay_opt_tbl
+ORIG_REMMIC_OPT_VA = 0xFFE29F10     # 30 EN + 30 JP string ptrs
+ORIG_BTPLAY_OPT_VA = 0xFFE2A028     # 30 EN + 30 JP string ptrs
+
+
+def patch_custom_key_aprs_tx(img1: bytearray, syms: dict) -> None:
+    """Add option 30 ('APRS TX' / 'APRS发射') to Remote MIC RX/Standby [A]/[B] and BT Icom Headset [PLAY].
+    Must be called AFTER CN string relocation in id52_patch_cn.py so JP/CN pointers are up to date!"""
+    rem_tbl_off = syms["aprs_remmic_opt_tbl"] - BASE_ADDR
+    bt_tbl_off  = syms["aprs_btplay_opt_tbl"] - BASE_ADDR
+    opt_en_va   = syms["aprs_opt_tx_en"]
+    opt_jp_va   = syms["aprs_opt_tx_jp"]
+
+    # Build 62-entry (31 EN + 31 JP/CN) Remote MIC option table
+    orig_rem_off = ORIG_REMMIC_OPT_VA - BASE_ADDR
+    rem_en_30 = bytes(img1[orig_rem_off : orig_rem_off + 30 * 4])
+    rem_jp_30 = bytes(img1[orig_rem_off + 30 * 4 : orig_rem_off + 60 * 4])
+    img1[rem_tbl_off : rem_tbl_off + 62 * 4] = (
+        rem_en_30 + struct.pack(">I", opt_en_va) + rem_jp_30 + struct.pack(">I", opt_jp_va)
+    )
+
+    # Build 62-entry (31 EN + 31 JP/CN) BT Headset [PLAY] option table
+    orig_bt_off = ORIG_BTPLAY_OPT_VA - BASE_ADDR
+    bt_en_30 = bytes(img1[orig_bt_off : orig_bt_off + 30 * 4])
+    bt_jp_30 = bytes(img1[orig_bt_off + 30 * 4 : orig_bt_off + 60 * 4])
+    img1[bt_tbl_off : bt_tbl_off + 62 * 4] = (
+        bt_en_30 + struct.pack(">I", opt_en_va) + bt_jp_30 + struct.pack(">I", opt_jp_va)
+    )
+
+    # Verify & update the 3 stock descriptors (max_val: 29 -> 30, opt_table -> new 62-entry tables)
+    for label, max_va, opt_va, exp_opt, new_opt in (
+        ("RemMic_Rx_A", REMMIC_A_MAX_ADDR, REMMIC_A_OPT_ADDR, ORIG_REMMIC_OPT_VA, syms["aprs_remmic_opt_tbl"]),
+        ("RemMic_Rx_B", REMMIC_B_MAX_ADDR, REMMIC_B_OPT_ADDR, ORIG_REMMIC_OPT_VA, syms["aprs_remmic_opt_tbl"]),
+        ("BT_PLAY",     BT_PLAY_MAX_ADDR,  BT_PLAY_OPT_ADDR,  ORIG_BTPLAY_OPT_VA, syms["aprs_btplay_opt_tbl"]),
+    ):
+        moff = max_va - BASE_ADDR
+        ooff = opt_va - BASE_ADDR
+        if img1[moff] != 0x1D:
+            raise RuntimeError(f"{label} max_val mismatch @ 0x{max_va:08X}: got 0x{img1[moff]:02X}, expected 0x1D")
+        cur_opt = struct.unpack(">I", img1[ooff : ooff + 4])[0]
+        if cur_opt != exp_opt:
+            raise RuntimeError(f"{label} opt_tbl mismatch @ 0x{opt_va:08X}: got 0x{cur_opt:08X}, expected 0x{exp_opt:08X}")
+        img1[moff] = 0x1E  # max_val = 30 (31 options: 0..30)
+        img1[ooff : ooff + 4] = struct.pack(">I", new_opt)
+
+    print("  [OK] Added option 30 ('APRS TX') to Remote MIC [A]/[B] (RX/Standby) & BT Headset [PLAY].")
 
 # Verified MENU & VFO QUICK data sites (straight Big-Endian in image1.bin)
 MENU_PAGE24_ADDR = 0xFFE1FE58       # MENU -> GPS page entry (12 bytes)
@@ -207,6 +261,11 @@ def build_and_patch(root: Path, mode: str, base_dat: Path, out_dat: Path):
             "-Wl,-u,_bt_doozy_hook_bt_rx_has",
             "-Wl,-u,_bt_doozy_hook_spp_poll_guard",
             "-Wl,-u,_bt_doozy_dvgw_tick",
+            "-Wl,-u,_aprs_custom_key_remap_hook",
+            "-Wl,-u,_aprs_remmic_opt_tbl",
+            "-Wl,-u,_aprs_btplay_opt_tbl",
+            "-Wl,-u,_aprs_opt_tx_en",
+            "-Wl,-u,_aprs_opt_tx_jp",
         ]
     link_cmd = (
         [str(gcc), "-mcpu=rx600", "-mbig-endian-data", "-nostdlib",
@@ -243,6 +302,8 @@ def build_and_patch(root: Path, mode: str, base_dat: Path, out_dat: Path):
             "aprs_qid1_vis_hook", "aprs_qid2_vis_hook", "aprs_quick_ent_hook",
             "aprs_rotary_hook",
             "bt_doozy_hook_bt_rx_has", "bt_doozy_hook_spp_poll_guard", "bt_doozy_dvgw_tick",
+            "aprs_custom_key_remap_hook", "aprs_remmic_opt_tbl", "aprs_btplay_opt_tbl",
+            "aprs_opt_tx_en", "aprs_opt_tx_jp",
         ])
     for s in required:
         if s not in syms:
@@ -317,6 +378,7 @@ def build_and_patch(root: Path, mode: str, base_dat: Path, out_dat: Path):
 
     if mode != "smoke":
         patch_quick_map_menu(img1, syms)
+        patch_custom_key_aprs_tx(img1, syms)
 
     # Patch code hooks in instruction-stream (swap32) space, then copy affected 4B words back!
     le = swap32_bytes(bytes(img1))
@@ -337,6 +399,7 @@ def build_and_patch(root: Path, mode: str, base_dat: Path, out_dat: Path):
             ("bt_doozy_rx_has",    HOOK_SITES["bt_doozy_rx_has"],    encode_rx_bsr_a(0xFFEBBDAB, syms["bt_doozy_hook_bt_rx_has"])),
             ("bt_doozy_spp_guard", HOOK_SITES["bt_doozy_spp_guard"], encode_rx_bsr_a(0xFFEE3BF0, syms["bt_doozy_hook_spp_poll_guard"])),
             ("bt_doozy_dvgw_tick", HOOK_SITES["bt_doozy_dvgw_tick"], encode_rx_bsr_a(0xFFEE3CB3, syms["bt_doozy_dvgw_tick"]) + b"\x03\x03"),
+            ("custom_key_remap",   HOOK_SITES["custom_key_remap"],   encode_rx_bra_a(0xFFEB232C, syms["aprs_custom_key_remap_hook"]) + b"\x03" * 5),
         ])
     for name, (addr, expected_orig), new_bytes in hook_patches:
         off = addr - BASE_ADDR
