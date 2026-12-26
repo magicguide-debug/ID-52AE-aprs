@@ -515,6 +515,8 @@ typedef struct {
     uint32_t tx_start_ms;       /* Timestamp when TX_WAIT_CLEAR / TX_KEYING began */
     uint32_t tx_clear_since_ms; /* Timestamp when channel became clear (250ms holdoff) */
     uint32_t tx_last_done_ms;   /* Timestamp of last completed beacon TX */
+    uint32_t tx_retry_after_ms; /* Cooldown timestamp before auto-beacon retries after abort/busy */
+    uint32_t tx_user_active_ms; /* Last timestamp when stock TX / PTT / DV Picture TX was active */
     uint32_t tx_total;          /* Total beacons transmitted */
     uint16_t tx_last_course;    /* Heading at last SmartBeacon TX */
     uint8_t  tx_had_beacon;     /* 1 = at least one beacon sent since boot/enable */
@@ -2912,11 +2914,44 @@ static void aprs_restore_main_band(void) {
     g_aprs.tx_need_swap = 0U;
 }
 
+/* Non-APRS stock TX sources (DV Picture/Fast Data, physical/BT/VOX/remote PTT, stock VoiceTx/Data TX).
+ * Safe to call EVEN while APRS itself has ID52_VTX_PTT_REQ asserted! */
+static uint8_t aprs_external_tx_busy(void) {
+    if (ID52_VTX_STATE != 0U ||
+        ID52_DATA_TX_STATE != 0U ||
+        (ID52_DV_DATA_TX_FLAGS & 0xF1U) != 0U ||
+        (ID52_DV_DATA_TX_FLAG2 & 0x40U) != 0U ||
+        (ID52_PTT_HW_FLAGS & 0x40U) != 0U ||
+        (ID52_PTT_EXT_FLAGS & 0x80U) != 0U ||
+        ID52_PTT_REM_FLAG != 0U) {
+        return 1U;
+    }
+    if (ID52_PTT_VOX_EN != 0U &&
+        ((ID52_PTT_HW_FLAGS & 0x20U) != 0U || (ID52_PTT_VOX_FLAGS & 0x40U) != 0U)) {
+        return 1U;
+    }
+    return 0U;
+}
+
+/* Any active stock TX/PTT/DV-Picture state (call ONLY when APRS itself is NOT keying RF PA!) */
+static uint8_t aprs_stock_tx_busy(void) {
+    if (id52_is_tx_active() || ID52_TX_STATE_FLAG != 0U || aprs_external_tx_busy()) {
+        return 1U;
+    }
+    return 0U;
+}
+
+static void aprs_tx_set_retry_cooldown(uint32_t delay_ms) {
+    uint32_t t = g_aprs.clock_ms + delay_ms;
+    if (t == 0U) t = 1U;
+    g_aprs.tx_retry_after_ms = t;
+}
+
 static void aprs_tx_abort(uint8_t status_code) {
     uint8_t was_keyed = (g_aprs.tx_state >= TX_ST_KEYING && g_aprs.tx_state <= TX_ST_DRAIN) ? 1U : 0U;
 
     if (g_aprs.tx_state == TX_ST_UNKEY_WAIT) {
-        if (!id52_is_tx_active()) {
+        if (!id52_is_tx_active() || aprs_external_tx_busy()) {
             aprs_restore_main_band();
             g_aprs.tx_state = TX_ST_IDLE;
         }
@@ -2931,6 +2966,33 @@ static void aprs_tx_abort(uint8_t status_code) {
         id52_audio_dirty();
         afsk_demod_reset(&g_aprs.demod_a);
         afsk_demod_reset(&g_aprs.demod_b);
+    }
+
+    if (aprs_external_tx_busy()) {
+        g_aprs.tx_user_active_ms = g_aprs.clock_ms;
+        if (g_aprs.tx_user_active_ms == 0U) g_aprs.tx_user_active_ms = 1U;
+    }
+
+    /* Apply backoff on failed/aborted TX BEFORE returning to TX_ST_UNKEY_WAIT or TX_ST_IDLE
+     * so automatic beacons / retries NEVER spin in an immediate re-trigger loop! */
+    if (status_code == TX_RES_OK) {
+        g_aprs.tx_retry_after_ms = 0U;
+    } else if (status_code != TX_RES_NONE) {
+        if (g_aprs.tx_kind == TX_KIND_BEACON) {
+            aprs_tx_set_retry_cooldown((status_code == TX_RES_INHIBIT) ? 30000U : 15000U);
+        } else if (g_aprs.tx_kind == TX_KIND_MSG) {
+            if (g_aprs.msg_tx_state == MSG_ST_SENDING) {
+                g_aprs.msg_tx_next_ms = g_aprs.clock_ms + 15000U;
+            }
+        } else if (g_aprs.tx_kind == TX_KIND_ACK) {
+            if (status_code == TX_RES_INHIBIT) {
+                g_aprs.ack_tx_pending = 0U;
+            } else if (g_aprs.ack_tx_pending) {
+                g_aprs.ack_tx_due_ms = g_aprs.clock_ms + 5000U;
+            }
+        } else if (g_aprs.tx_kind == TX_KIND_DIGI) {
+            g_aprs.digi_tx_pending = 0U;
+        }
     }
 
     g_aprs.tx_manual_req = 0U;
@@ -3014,6 +3076,19 @@ static uint8_t aprs_tx_request_kind(uint8_t kind, uint8_t is_manual) {
         return TX_RES_TXING;
     }
 
+    /* Never start TX while radio is already transmitting (DV Picture/Data TX, FM/DV PTT, VoiceTx) */
+    if (aprs_stock_tx_busy()) {
+        g_aprs.tx_user_active_ms = g_aprs.clock_ms;
+        if (g_aprs.tx_user_active_ms == 0U) g_aprs.tx_user_active_ms = 1U;
+        if (is_manual) {
+            g_aprs.tx_last_status = TX_RES_BUSY_TO;
+            if (g_aprs.ui_active && (g_aprs.view_mode == VIEW_SETTINGS || g_aprs.view_mode == VIEW_OPT_SELECT)) {
+                aprs_request_redraw();
+            }
+        }
+        return TX_RES_BUSY_TO;
+    }
+
     if (kind == TX_KIND_BEACON) {
         aprs_poll_gps();
     }
@@ -3026,6 +3101,10 @@ static uint8_t aprs_tx_request_kind(uint8_t kind, uint8_t is_manual) {
             }
         }
         return pre;
+    }
+
+    if (is_manual) {
+        g_aprs.tx_retry_after_ms = 0U;
     }
 
     g_aprs.tx_kind           = kind;
@@ -3318,9 +3397,8 @@ static __attribute__((noinline)) void aprs_tx_begin_keying(void) {
         return;
     }
 
-    /* Do not collide with stock VoiceTx, Voice Guidance, or physical PTT */
-    if (ID52_VTX_STATE != 0U || ID52_SSI_USER_FLAGS[0] != 0U ||
-        ID52_SSI_USER_FLAGS[1] != 0U || id52_is_tx_active()) {
+    /* Do not collide with stock VoiceTx, Voice Guidance, DV Picture/Data TX, or physical/BT PTT */
+    if (aprs_stock_tx_busy() || ID52_SSI_USER_FLAGS[0] != 0U || ID52_SSI_USER_FLAGS[1] != 0U) {
         aprs_tx_abort(TX_RES_BUSY_TO);
         return;
     }
@@ -3449,6 +3527,17 @@ static __attribute__((noinline)) void aprs_tx_begin_keying(void) {
 
 static void aprs_tx_service(void) {
     if (g_aprs.tx_state == TX_ST_IDLE) {
+        /* Track any active stock TX (DV Picture/Data TX, FM/DV PTT, VoiceTx) and defer all auto TX */
+        if (aprs_stock_tx_busy()) {
+            g_aprs.tx_user_active_ms = g_aprs.clock_ms;
+            if (g_aprs.tx_user_active_ms == 0U) g_aprs.tx_user_active_ms = 1U;
+            return;
+        }
+        /* Post-user-TX 5s grace window so QSO pauses / DV Picture phases are never interrupted */
+        if (g_aprs.tx_user_active_ms != 0U &&
+            (g_aprs.clock_ms - g_aprs.tx_user_active_ms) < 5000U) {
+            return;
+        }
         /* Dequeue pending Digipeater (D2), Auto-ACK (C1), or Outgoing Message Retry (C2) */
         if (g_aprs.aprs_enable == APRS_MODE_RX_TX) {
             if (g_aprs.digi_tx_pending &&
@@ -3477,8 +3566,11 @@ static void aprs_tx_service(void) {
     /* Always finish post-unkey MAIN-band restoration FIRST (even if mode changed!) */
     if (g_aprs.tx_state == TX_ST_UNKEY_WAIT) {
         uint8_t done = 0U;
-        if (!id52_is_tx_active()) {
-            if (g_aprs.tx_clear_since_ms == 0U) {
+        if (!id52_is_tx_active() ||
+            (aprs_external_tx_busy() && (g_aprs.clock_ms - g_aprs.tx_start_ms >= 50U))) {
+            if (aprs_external_tx_busy()) {
+                done = 1U;
+            } else if (g_aprs.tx_clear_since_ms == 0U) {
                 g_aprs.tx_clear_since_ms = g_aprs.clock_ms;
                 if (g_aprs.tx_clear_since_ms == 0U) g_aprs.tx_clear_since_ms = 1U;
             } else if (g_aprs.clock_ms - g_aprs.tx_clear_since_ms >= 50U) {
@@ -3499,16 +3591,23 @@ static void aprs_tx_service(void) {
         return;
     }
 
-    /* Safety guard: immediately abort if APRS Mode changed away from RX & TX or VoiceTx took over */
-    if (g_aprs.aprs_enable != APRS_MODE_RX_TX || ID52_VTX_STATE != 0U) {
-        aprs_tx_abort(TX_RES_ABORT);
+    /* Safety guard: immediately yield if APRS Mode changed away from RX & TX, or ANY external
+     * TX (physical/BT PTT, DV Picture/Fast Data TX, VoiceTx) takes priority! */
+    if (g_aprs.aprs_enable != APRS_MODE_RX_TX || aprs_external_tx_busy()) {
+        aprs_tx_abort(aprs_external_tx_busy() ? TX_RES_BUSY_TO : TX_RES_ABORT);
         return;
     }
 
     if (g_aprs.tx_state == TX_ST_WAIT_CLEAR) {
-        uint8_t busy = id52_is_band_busy(g_aprs.tx_band) || id52_is_tx_active() ||
+        uint8_t busy = id52_is_band_busy(g_aprs.tx_band) || aprs_stock_tx_busy() ||
                        ID52_SSI_USER_FLAGS[0] != 0U || ID52_SSI_USER_FLAGS[1] != 0U;
         uint32_t holdoff_ms = g_aprs.tx_manual_req ? 80U : 250U;
+
+        /* Auto-TX yields immediately if user leaves Main VFO screen (e.g. MENU / Picture Share) */
+        if (!g_aprs.tx_manual_req && (g_aprs.ui_active || ID52_CUR_SCREEN_ID != 1U)) {
+            aprs_tx_abort(TX_RES_ABORT);
+            return;
+        }
 
         if (g_aprs.tx_need_swap) {
             /* Dualwatch SUB-band TX: require Dualwatch still ON, original MAIN unchanged,
@@ -3554,9 +3653,9 @@ static void aprs_tx_service(void) {
     }
 
     if (g_aprs.tx_state == TX_ST_SWAP_SETTLE) {
-        /* If user touched PTT/MAIN or either band opened squelch during 80ms settle, abort & restore! */
+        /* If user touched PTT/MAIN, DV Picture TX started, or either band opened squelch, abort & restore! */
         if (id52_get_dual_mode() == 0U || id52_get_main_band() != g_aprs.tx_band ||
-            id52_is_tx_active() || id52_is_band_busy(g_aprs.tx_band) ||
+            aprs_stock_tx_busy() || id52_is_band_busy(g_aprs.tx_band) ||
             id52_is_band_busy(g_aprs.tx_orig_main)) {
             aprs_tx_abort(TX_RES_BUSY_TO);
             return;
@@ -3668,52 +3767,73 @@ static void aprs_tx_service(void) {
 static void aprs_smartbeacon_tick(void) {
     uint32_t elapsed_sec;
     uint16_t target_sec;
+    uint8_t do_tx = 0U;
 
     if (g_aprs.aprs_enable != APRS_MODE_RX_TX) return;
     if (g_aprs.tx_auto_mode == APRS_BCN_OFF) return;
     if (g_aprs.tx_state != TX_ST_IDLE) return;
     if (!g_aprs.gps_valid) return;
-    /* Do not interrupt user while navigating MENU / APRS UI screens */
+    /* Do not interrupt user while navigating MENU / APRS UI / DV Picture TX screens */
     if (g_aprs.ui_active || ID52_CUR_SCREEN_ID != 1U) return;
+
+    /* Never trigger auto-beacon during stock TX (DV Picture/Data, FM/DV PTT, VoiceTx)
+     * or within 5s after user finishes transmitting */
+    if (aprs_stock_tx_busy()) {
+        g_aprs.tx_user_active_ms = g_aprs.clock_ms;
+        if (g_aprs.tx_user_active_ms == 0U) g_aprs.tx_user_active_ms = 1U;
+        return;
+    }
+    if (g_aprs.tx_user_active_ms != 0U &&
+        (g_aprs.clock_ms - g_aprs.tx_user_active_ms) < 5000U) {
+        return;
+    }
+
+    /* Respect retry cooldown after any aborted/busy/inhibited auto-beacon (prevents infinite re-trigger loop!) */
+    if (g_aprs.tx_retry_after_ms != 0U &&
+        (int32_t)(g_aprs.clock_ms - g_aprs.tx_retry_after_ms) < 0) {
+        return;
+    }
 
     /* Wait at least 10 seconds after boot before first automatic beacon */
     if (!g_aprs.tx_had_beacon) {
         if (g_aprs.clock_ms >= 10000U) {
-            (void)aprs_tx_request(0U);
+            do_tx = 1U;
         }
-        return;
-    }
+    } else {
+        elapsed_sec = (g_aprs.clock_ms - g_aprs.tx_last_done_ms) / 1000U;
 
-    elapsed_sec = (g_aprs.clock_ms - g_aprs.tx_last_done_ms) / 1000U;
+        if (g_aprs.tx_auto_mode == APRS_BCN_SMART) {
+            /* S1 SmartBeaconing: TH-D72 / HamHUD customizable speed-adaptive rate + CornerPegging */
+            uint16_t spd = (g_aprs.gps_src == 1U) ? g_aprs.gps_speed_kmh : 0U;
+            uint16_t slow_sec = (uint16_t)g_aprs.sb_slow_min * 60U;
+            target_sec = aprs_smartbeacon_interval_ex(spd, g_aprs.sb_low_spd, g_aprs.sb_high_spd,
+                                                      slow_sec, g_aprs.sb_fast_sec);
 
-    if (g_aprs.tx_auto_mode == APRS_BCN_SMART) {
-        /* S1 SmartBeaconing: TH-D72 / HamHUD customizable speed-adaptive rate + CornerPegging */
-        uint16_t spd = (g_aprs.gps_src == 1U) ? g_aprs.gps_speed_kmh : 0U;
-        uint16_t slow_sec = (uint16_t)g_aprs.sb_slow_min * 60U;
-        target_sec = aprs_smartbeacon_interval_ex(spd, g_aprs.sb_low_spd, g_aprs.sb_high_spd,
-                                                  slow_sec, g_aprs.sb_fast_sec);
-
-        if (elapsed_sec >= (uint32_t)target_sec) {
-            (void)aprs_tx_request(0U);
-            return;
-        }
-
-        /* CornerPegging: strictly disabled below Low Speed, respects Min Turn Time & 120 deg cap */
-        if (g_aprs.gps_src == 1U && g_aprs.sb_has_course &&
-            spd >= (uint16_t)g_aprs.sb_low_spd &&
-            elapsed_sec >= (uint32_t)g_aprs.sb_turn_time) {
-            uint16_t turn = aprs_heading_diff_deg(g_aprs.gps_course_deg, g_aprs.tx_last_course);
-            uint16_t thresh = aprs_smartbeacon_turn_ex(spd, g_aprs.sb_low_spd,
-                                                       g_aprs.sb_turn_deg,
-                                                       (uint16_t)g_aprs.sb_turn_slope * 10U);
-            if (turn >= thresh) {
-                (void)aprs_tx_request(0U);
+            if (elapsed_sec >= (uint32_t)target_sec) {
+                do_tx = 1U;
+            } else if (g_aprs.gps_src == 1U && g_aprs.sb_has_course &&
+                       spd >= (uint16_t)g_aprs.sb_low_spd &&
+                       elapsed_sec >= (uint32_t)g_aprs.sb_turn_time) {
+                /* CornerPegging: strictly disabled below Low Speed, respects Min Turn Time & 120 deg cap */
+                uint16_t turn = aprs_heading_diff_deg(g_aprs.gps_course_deg, g_aprs.tx_last_course);
+                uint16_t thresh = aprs_smartbeacon_turn_ex(spd, g_aprs.sb_low_spd,
+                                                           g_aprs.sb_turn_deg,
+                                                           (uint16_t)g_aprs.sb_turn_slope * 10U);
+                if (turn >= thresh) {
+                    do_tx = 1U;
+                }
+            }
+        } else if (g_aprs.tx_auto_mode < APRS_BCN_COUNT) {
+            target_sec = APRS_BCN_FIXED_SEC[g_aprs.tx_auto_mode];
+            if (target_sec > 0U && elapsed_sec >= (uint32_t)target_sec) {
+                do_tx = 1U;
             }
         }
-    } else if (g_aprs.tx_auto_mode < APRS_BCN_COUNT) {
-        target_sec = APRS_BCN_FIXED_SEC[g_aprs.tx_auto_mode];
-        if (target_sec > 0U && elapsed_sec >= (uint32_t)target_sec) {
-            (void)aprs_tx_request(0U);
+    }
+
+    if (do_tx) {
+        if (aprs_tx_request(0U) != TX_RES_OK) {
+            aprs_tx_set_retry_cooldown(2000U);
         }
     }
 }
@@ -6738,7 +6858,7 @@ void aprs_audio_tick_hook(void) {
 
     /* Defer synchronous SD card log writes until APRS band is squelched >= 400 ms,
      * OR >= 1.5 s after latest RX packet (so SQL=0 / noisy channels still persist every packet!). */
-    if (g_aprs.tx_state == TX_ST_IDLE && !id52_is_tx_active() &&
+    if (g_aprs.tx_state == TX_ST_IDLE && !aprs_stock_tx_busy() &&
         (g_aprs.sql_quiet_ms >= 400U ||
          (g_aprs.sd_logged_seq < g_aprs.rx_total && (g_aprs.clock_ms - g_aprs.last_rx_ms) >= 1500U))) {
         if (g_aprs.sd_hist_clear) {

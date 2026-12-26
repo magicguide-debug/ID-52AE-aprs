@@ -1,9 +1,9 @@
 {
   "formatVersion": 1,
-  "patchVersion": "v2026.12.21",
-  "updatedAt": "2026-12-21 15:06",
-  "buildId": "8f1832aa",
-  "generatedAt": "2026-12-21T07:06:15Z",
+  "patchVersion": "v2026.12.26",
+  "updatedAt": "2026-12-26 16:32",
+  "buildId": "122edd0d",
+  "generatedAt": "2026-12-26T08:32:44Z",
   "device": {
     "model": "ICOM ID-52 / ID-52E",
     "modelTrailerHex": "3867",
@@ -67,11 +67,11 @@
       "imagePatches": {
         "1": {
           "file": "patches/aprs_cn_img1.xor.gz",
-          "gzipSize": 103722,
+          "gzipSize": 104314,
           "rawSize": 2097152,
-          "changedBytes": 128433,
-          "patchSha256": "24bddc0557a66e0e51bb6b648bf764b74b2857fede2096f89985edd501275560",
-          "targetSha256": "8f1832aaf0d0b58717437fbdceeb7c3076b8c64dfc755cdcea56bb31f4eaaa82"
+          "changedBytes": 128950,
+          "patchSha256": "47e41a6c60d4447c2f139a1511c41df6cdfda46fec199fc0109f6a70e4f3f5fc",
+          "targetSha256": "122edd0dfeeae0f5f7ab348ece855bbcb2aacd2d74b988150a56add6cb518286"
         },
         "4": {
           "file": "patches/aprs_cn_img4.xor.gz",
@@ -82,7 +82,7 @@
           "targetSha256": "ce27dfcaaf948b2d96b5d87c6961322f34f9da31d106b45a3174df8eda1a66eb"
         }
       },
-      "totalPatchBytes": 7313606
+      "totalPatchBytes": 7314198
     },
     {
       "id": "aprs_en",
@@ -99,14 +99,14 @@
       "imagePatches": {
         "1": {
           "file": "patches/aprs_en_img1.xor.gz",
-          "gzipSize": 77358,
+          "gzipSize": 77793,
           "rawSize": 2097152,
-          "changedBytes": 97241,
-          "patchSha256": "2cfcf20f7f6df1c0dd0c3db95cd6cc8f8a40aa1960e7bfccd3e77862f8d9add5",
-          "targetSha256": "1fc44ea40840548ef14e6424acda557961b29be991ec763062beb209d9c4ab9a"
+          "changedBytes": 97766,
+          "patchSha256": "e537896e81a02e7553bd4655004a875c813766fcb83b245d9933490ddace86d2",
+          "targetSha256": "cf14ea59d294a9dd5799cafdb5fc20e5f8a6cf03eb8483f8e6594e965c58a0a7"
         }
       },
-      "totalPatchBytes": 77358
+      "totalPatchBytes": 77793
     }
   ]
 }
